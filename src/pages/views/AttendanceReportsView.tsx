@@ -38,8 +38,6 @@ import {
   FileText
 } from 'lucide-react';
 import {
-  AreaChart,
-  Area,
   BarChart,
   Bar,
   XAxis,
@@ -52,6 +50,7 @@ import {
   Pie,
   Cell
 } from 'recharts';
+import { DailyAttendanceChart, DAILY_SERIES } from '../../components/DailyAttendanceChart';
 import apiClient from '../../services/apiClient';
 import { HamsCard } from '../../components/HamsCard';
 import './AttendanceReportsView.css';
@@ -1777,94 +1776,29 @@ export const AttendanceReportsView: React.FC = () => {
               <div>
                 <h4>Daily Attendance Performance ({startDate} to {endDate})</h4>
                 <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                  Present, Absent, Late Arrivals & Approved Leaves across selected period
+                  Students per day. Late students are also counted in Present.
                 </span>
               </div>
 
               {/* Series Visibility Toggles */}
               <div className="chart-series-pills">
-                <button
-                  type="button"
-                  className={`chart-series-pill ${chartSeries.present ? 'active present' : ''}`}
-                  onClick={() => setChartSeries((p) => ({ ...p, present: !p.present }))}
-                  title="Toggle Present line"
-                >
-                  <span className="dot" style={{ background: '#2A9D8F' }}></span>
-                  <span>Present</span>
-                </button>
-                <button
-                  type="button"
-                  className={`chart-series-pill ${chartSeries.absent ? 'active absent' : ''}`}
-                  onClick={() => setChartSeries((p) => ({ ...p, absent: !p.absent }))}
-                  title="Toggle Absent line"
-                >
-                  <span className="dot" style={{ background: '#E76F51' }}></span>
-                  <span>Absent</span>
-                </button>
-                <button
-                  type="button"
-                  className={`chart-series-pill ${chartSeries.late ? 'active late' : ''}`}
-                  onClick={() => setChartSeries((p) => ({ ...p, late: !p.late }))}
-                  title="Toggle Late Arrivals line"
-                >
-                  <span className="dot" style={{ background: '#E09F3E' }}></span>
-                  <span>Late</span>
-                </button>
-                <button
-                  type="button"
-                  className={`chart-series-pill ${chartSeries.leave ? 'active leave' : ''}`}
-                  onClick={() => setChartSeries((p) => ({ ...p, leave: !p.leave }))}
-                  title="Toggle Approved Leave line"
-                >
-                  <span className="dot" style={{ background: '#7B73D1' }}></span>
-                  <span>Leave</span>
-                </button>
+                {DAILY_SERIES.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    className={`chart-series-pill ${chartSeries[s.key] ? `active ${s.key}` : ''}`}
+                    onClick={() => setChartSeries((p) => ({ ...p, [s.key]: !p[s.key] }))}
+                    aria-pressed={chartSeries[s.key]}
+                    title={`Show or hide ${s.label}`}
+                  >
+                    <span className="dot" style={{ background: s.color }}></span>
+                    <span>{s.pill}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div style={{ height: 280, width: '100%', marginTop: '4px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={summary.daily_trends}>
-                  <defs>
-                    <linearGradient id="colorPresent" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2A9D8F" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#2A9D8F" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="colorAbsent" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#E76F51" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#E76F51" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="colorLate" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#E09F3E" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#E09F3E" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="colorLeave" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#7B73D1" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#7B73D1" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="4 4" stroke="#e2e8f0" vertical={false} opacity={0.7} />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.08)' }}
-                  />
-                  <Legend />
-                  {chartSeries.present && (
-                    <Area type="monotone" dataKey="present" stroke="#2A9D8F" strokeWidth={2.5} fillOpacity={1} fill="url(#colorPresent)" name="Present" />
-                  )}
-                  {chartSeries.absent && (
-                    <Area type="monotone" dataKey="absent" stroke="#E76F51" strokeWidth={2.5} fillOpacity={1} fill="url(#colorAbsent)" name="Absent" />
-                  )}
-                  {chartSeries.late && (
-                    <Area type="monotone" dataKey="late" stroke="#E09F3E" strokeWidth={2.2} fillOpacity={1} fill="url(#colorLate)" name="Late Arrivals" />
-                  )}
-                  {chartSeries.leave && (
-                    <Area type="monotone" dataKey="leave" stroke="#7B73D1" strokeWidth={2.2} fillOpacity={1} fill="url(#colorLeave)" name="On Leave" />
-                  )}
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <DailyAttendanceChart data={summary.daily_trends} visible={chartSeries} />
           </div>
 
           {/* Punctuality Breakdown Donut */}

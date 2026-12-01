@@ -231,6 +231,7 @@
 }
 
 .chart-card {
+  min-width: 0; /* a wide chart scrolls inside the card instead of stretching the page */
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
