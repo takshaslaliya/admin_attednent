@@ -446,9 +446,12 @@
   top: 50%;
   transform: translateY(-50%);
   color: #94a3b8;
+  pointer-events: none;
 }
 
-.search-input-field {
+/* Two classes so this beats the global input[type="text"] padding in index.css,
+   which otherwise puts the text under the icon. */
+.search-box-wrap .search-input-field {
   width: 100%;
   height: 40px;
   padding: 0 12px 0 38px;

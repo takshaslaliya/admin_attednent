@@ -465,6 +465,12 @@ export const AttendanceReportsView: React.FC = () => {
     return Array.from(rooms).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [students]);
 
+  // The month-wise student dropdown lists only the chosen room's students.
+  const matrixStudentOptions = useMemo(
+    () => (matrixRoomFilter === 'all' ? students : students.filter((s) => String(s.room_number) === matrixRoomFilter)),
+    [students, matrixRoomFilter]
+  );
+
   // Initialize bounds, presets & templates on mount
   useEffect(() => {
     fetchSessionConfig();
@@ -2153,8 +2159,10 @@ export const AttendanceReportsView: React.FC = () => {
                   value={matrixStudentFilter}
                   onChange={(e) => setMatrixStudentFilter(e.target.value)}
                 >
-                  <option value="all" style={{ color: '#0f172a' }}>All (Hostel-Wide Aggregate)</option>
-                  {students.map((s) => (
+                  <option value="all" style={{ color: '#0f172a' }}>
+                    {matrixRoomFilter === 'all' ? 'All (Hostel-Wide Aggregate)' : `All in Room ${matrixRoomFilter}`}
+                  </option>
+                  {matrixStudentOptions.map((s) => (
                     <option key={s.student_id} value={s.name} style={{ color: '#0f172a' }}>
                       {s.name} (Room {s.room_number || 'N/A'})
                     </option>
@@ -2169,7 +2177,15 @@ export const AttendanceReportsView: React.FC = () => {
                 <select
                   style={{ background: 'transparent', color: '#ffffff', border: 'none', outline: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '0.825rem' }}
                   value={matrixRoomFilter}
-                  onChange={(e) => setMatrixRoomFilter(e.target.value)}
+                  onChange={(e) => {
+                    const room = e.target.value;
+                    setMatrixRoomFilter(room);
+                    // A student from another room would hide the room's results.
+                    if (room !== 'all' && matrixStudentFilter !== 'all'
+                      && !students.some((s) => (s.name === matrixStudentFilter || String(s.student_id) === matrixStudentFilter) && String(s.room_number) === room)) {
+                      setMatrixStudentFilter('all');
+                    }
+                  }}
                 >
                   <option value="all" style={{ color: '#0f172a' }}>All</option>
                   {availableRooms.map((r) => (

@@ -757,6 +757,22 @@ export const StudentsManagementView: React.FC = () => {
     return 0;
   });
 
+  // A group's own colour, or (when it has none) the same palette colour every time for its name.
+  const groupColor = (name: string, color?: string) => {
+    if (color && /^#[0-9a-f]{6}$/i.test(color)) return color;
+    let h = 0;
+    for (const ch of String(name || '').trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return tagColorPalette[h % tagColorPalette.length];
+  };
+
+  // Card colours: the student's group first, then their tags.
+  const studentCardColors = (student: any) => {
+    const groups = (student.groups || []).length > 0
+      ? student.groups.map((g: any) => ({ color: groupColor(g.name, g.color) }))
+      : (student.group_name ? [{ color: groupColor(student.group_name) }] : []);
+    return [...groups, ...(student.tags || [])];
+  };
+
   // Helper to calculate single tag tint or multi-tag mixed gradient styles
   const getStudentCardTagStyles = (tags: any[]) => {
     if (!tags || tags.length === 0) {
@@ -1114,7 +1130,7 @@ export const StudentsManagementView: React.FC = () => {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
           {filteredStudents.map(student => {
             const isAssigned = student.floor_id != null;
-            const { cardStyle, avatarStyle } = getStudentCardTagStyles(student.tags || []);
+            const { cardStyle, avatarStyle } = getStudentCardTagStyles(studentCardColors(student));
             return (
               <HamsCard
                 key={student.student_id || student.id}
@@ -1212,9 +1228,9 @@ export const StudentsManagementView: React.FC = () => {
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: '999px',
-                            backgroundColor: `${g.color || '#4f46e5'}15`,
-                            color: g.color || '#4f46e5',
-                            border: `1px solid ${g.color || '#4f46e5'}35`,
+                            backgroundColor: `${groupColor(g.name, g.color)}15`,
+                            color: groupColor(g.name, g.color),
+                            border: `1px solid ${groupColor(g.name, g.color)}35`,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px'
@@ -1231,9 +1247,9 @@ export const StudentsManagementView: React.FC = () => {
                           fontWeight: 700,
                           padding: '2px 8px',
                           borderRadius: '999px',
-                          backgroundColor: '#eef2ff',
-                          color: '#4f46e5',
-                          border: '1px solid #c7d2fe',
+                          backgroundColor: `${groupColor(student.group_name)}15`,
+                          color: groupColor(student.group_name),
+                          border: `1px solid ${groupColor(student.group_name)}35`,
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '4px'
