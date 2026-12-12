@@ -412,13 +412,9 @@ export const StudentsManagementView: React.FC = () => {
     }
   };
 
-  const handleDeleteCustomTag = async (tagId: number, isSystem: boolean) => {
-    if (isSystem) {
-      alert('System default tags cannot be deleted.');
-      return;
-    }
+  const handleDeleteCustomTag = async (tagId: number, _isSystem?: boolean) => {
     const isConfirmed = await confirm({
-      title: 'Delete Custom Tag',
+      title: 'Delete Tag',
       message: 'Are you sure you want to delete this tag? It will be permanently removed from all assigned students.',
       warningNote: 'This action is irreversible.',
       confirmText: 'Yes, Delete Tag',
@@ -1778,9 +1774,6 @@ export const StudentsManagementView: React.FC = () => {
                             <span style={{ fontSize: '12px', fontWeight: 800, color: '#4f46e5' }}>
                               Rename / Edit Tag
                             </span>
-                            <span style={{ fontSize: '11px', color: '#64748b' }}>
-                              {tag.is_system ? '(Default System Tag)' : 'Custom Tag'}
-                            </span>
                           </div>
 
                           <div>
@@ -1988,9 +1981,11 @@ export const StudentsManagementView: React.FC = () => {
                             >
                               🏷️ {tag.name}
                             </span>
-                            <span style={{ fontSize: '12px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {tag.is_system ? '(Default System Tag)' : (tag.description || 'Custom tag')}
-                            </span>
+                            {tag.description ? (
+                              <span style={{ fontSize: '12px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {tag.description}
+                              </span>
+                            ) : null}
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
@@ -2016,27 +2011,25 @@ export const StudentsManagementView: React.FC = () => {
                             >
                               <Edit2 size={13} />
                             </button>
-                            {!tag.is_system && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCustomTag(tag.id, !!tag.is_system)}
-                                style={{
-                                  background: '#fef2f2',
-                                  border: '1px solid #fee2e2',
-                                  color: '#ef4444',
-                                  cursor: 'pointer',
-                                  padding: '5px 7px',
-                                  borderRadius: '6px',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  transition: 'all 0.15s ease'
-                                }}
-                                title="Delete Tag"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomTag(tag.id, !!tag.is_system)}
+                              style={{
+                                background: '#fef2f2',
+                                border: '1px solid #fee2e2',
+                                color: '#ef4444',
+                                cursor: 'pointer',
+                                padding: '5px 7px',
+                                borderRadius: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                transition: 'all 0.15s ease'
+                              }}
+                              title="Delete Tag"
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           </div>
                         </div>
                       )}
@@ -3345,19 +3338,6 @@ export const StudentsManagementView: React.FC = () => {
                                 <span style={{ fontSize: '14px', fontWeight: 700, color: '#1e293b' }}>
                                   {tag.name}
                                 </span>
-                                {Boolean(tag.is_system) && (
-                                  <span style={{
-                                    fontSize: '10px',
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    padding: '2px 6px',
-                                    borderRadius: '4px',
-                                    backgroundColor: '#f1f5f9',
-                                    color: '#64748b'
-                                  }}>
-                                    System
-                                  </span>
-                                )}
                               </div>
                               {tag.description && (
                                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
