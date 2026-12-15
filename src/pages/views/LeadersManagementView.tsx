@@ -65,7 +65,7 @@ export const LeadersManagementView: React.FC = () => {
   const [formPhone, setFormPhone] = useState('');
   const [formFloors, setFormFloors] = useState<number[]>([]);
   const [formSessions, setFormSessions] = useState<string[]>(['all']);
-  const [formPermissions, setFormPermissions] = useState<Record<string, 'view' | 'edit'>>({ all: 'edit' });
+  const [formPermissions, setFormPermissions] = useState<Record<string, 'view' | 'edit' | boolean>>({ all: 'edit' });
   const [formActive, setFormActive] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);

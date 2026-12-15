@@ -119,6 +119,7 @@ const DEFAULT_ALERTS_CONFIG: AutoAlertsConfig = {
 };
 
 interface DayScheduleSlot {
+  hasMultipleAttendance?: boolean;
   id: string;
   days: string[];
   startTime: string;

@@ -475,10 +475,10 @@ export const StudentsManagementView: React.FC = () => {
           tags: (s.tags || []).map((t: any) => (t.id === tagId || t.tag_id === tagId) ? { ...t, name: trimmedName, color: editTagColor } : t)
         })));
 
-        if (studentTagModal && studentTagModal.assignedTags) {
+        if (studentTagModal && studentTagModal.studentTags) {
           setStudentTagModal(prev => prev ? ({
             ...prev,
-            assignedTags: prev.assignedTags.map((t: any) => t.id === tagId ? { ...t, name: trimmedName, color: editTagColor } : t)
+            studentTags: prev.studentTags.map((t: any) => t.id === tagId ? { ...t, name: trimmedName, color: editTagColor } : t)
           }) : null);
         }
 

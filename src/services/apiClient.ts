@@ -84,7 +84,7 @@ axiosInstance.interceptors.response.use(
 const apiClient = {
   ...axiosInstance,
 
-  get: async <T = any, R = AxiosResponse<T>>(url: string, config?: AxiosRequestConfig & { ttl?: number; skipCache?: boolean }): Promise<R> => {
+  get: async <T = any>(url: string, config?: AxiosRequestConfig & { ttl?: number; skipCache?: boolean }): Promise<AxiosResponse<T>> => {
     const isCacheDisabled = config?.skipCache || config?.headers?.['x-skip-cache'];
     const cacheKey = `GET:${url}:${JSON.stringify(config?.params || {})}`;
     const now = Date.now();
@@ -100,16 +100,16 @@ const apiClient = {
           statusText: 'OK (Cache)',
           headers: {},
           config: config || {}
-        } as unknown as R);
+        } as AxiosResponse<T>);
       }
 
       // In-flight deduplication (prevents duplicate simultaneous calls)
       if (inFlightRequests.has(cacheKey)) {
-        return inFlightRequests.get(cacheKey) as Promise<R>;
+        return inFlightRequests.get(cacheKey) as Promise<AxiosResponse<T>>;
       }
     }
 
-    const requestPromise = axiosInstance.get<T, R>(url, config).then((response) => {
+    const requestPromise = axiosInstance.get<T>(url, config).then((response) => {
       if (!isCacheDisabled && response.status >= 200 && response.status < 300) {
         clientCache.set(cacheKey, { data: response.data, timestamp: Date.now() });
       }
@@ -127,24 +127,24 @@ const apiClient = {
     return requestPromise;
   },
 
-  post: async <T = any, R = AxiosResponse<T>>(url: string, data?: any, config?: AxiosRequestConfig): Promise<R> => {
+  post: async <T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> => {
     clearClientCache();
-    return axiosInstance.post<T, R>(url, data, config);
+    return axiosInstance.post<T>(url, data, config);
   },
 
-  put: async <T = any, R = AxiosResponse<T>>(url: string, data?: any, config?: AxiosRequestConfig): Promise<R> => {
+  put: async <T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> => {
     clearClientCache();
-    return axiosInstance.put<T, R>(url, data, config);
+    return axiosInstance.put<T>(url, data, config);
   },
 
-  delete: async <T = any, R = AxiosResponse<T>>(url: string, config?: AxiosRequestConfig): Promise<R> => {
+  delete: async <T = any>(url: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> => {
     clearClientCache();
-    return axiosInstance.delete<T, R>(url, config);
+    return axiosInstance.delete<T>(url, config);
   },
 
-  patch: async <T = any, R = AxiosResponse<T>>(url: string, data?: any, config?: AxiosRequestConfig): Promise<R> => {
+  patch: async <T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> => {
     clearClientCache();
-    return axiosInstance.patch<T, R>(url, data, config);
+    return axiosInstance.patch<T>(url, data, config);
   },
 
   defaults: axiosInstance.defaults,
