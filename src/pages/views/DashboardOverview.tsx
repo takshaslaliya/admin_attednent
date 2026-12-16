@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import apiClient from '../../services/apiClient';
+import {useNumbers,Sender} from '../../components/WhatsAppAccounts';
+import {selectedAccount,accountName} from '../../services/whatsappAccounts';
 import { HamsCard } from '../../components/HamsCard';
 import { renderSessionIcon } from '../../utils/sessionIcons';
 
@@ -65,7 +67,12 @@ export const DashboardOverview: React.FC = () => {
   // Today's Birthdays & WhatsApp Wish Modal State
   const [birthdayStudents, setBirthdayStudents] = useState<BirthdayStudent[]>([]);
   const [loadingBirthdays, setLoadingBirthdays] = useState(true);
-  const [isWhatsAppConnected, setIsWhatsAppConnected] = useState(false);
+  const numbers = useNumbers();
+  const [choice,choose] = useState('');
+  const birthdayDefault = selectedAccount(numbers.data,numbers.personal,'birthday');
+  const sender = selectedAccount(numbers.data,numbers.personal,'birthday',choice);
+  const isWhatsAppConnected = numbers.ready && birthdayDefault?.status==='open';
+  const canSend = numbers.ready && sender?.status==='open';
   const [birthdaySearch, setBirthdaySearch] = useState('');
   const [birthdayFilter, setBirthdayFilter] = useState<'active' | 'all'>('active');
 
@@ -122,7 +129,6 @@ export const DashboardOverview: React.FC = () => {
       ]);
       if (bRes.data?.success && bRes.data.data) {
         setBirthdayStudents(bRes.data.data.todaysBirthdays || []);
-        setIsWhatsAppConnected(Boolean(bRes.data.data.isWhatsAppConnected));
       }
       if (tRes.data?.success && Array.isArray(tRes.data.data)) {
         setWaTemplates(tRes.data.data);
@@ -174,11 +180,14 @@ export const DashboardOverview: React.FC = () => {
 
   const handleManualRefresh = () => {
     setRefreshing(true);
+    numbers.refresh();
     fetchStats(selectedSessionKey, true, selectedDate);
     fetchBirthdaysAndTemplates();
   };
 
   const openBirthdayWhatsAppModal = async (student: BirthdayStudent) => {
+    choose('');
+    numbers.refresh();
     setLoadingTemplates(true);
     let templatesList = waTemplates;
     try {
@@ -231,6 +240,7 @@ export const DashboardOverview: React.FC = () => {
 
   const handleSendBirthdayWhatsApp = async () => {
     if (!waModal) return;
+    if (!sender || !canSend) return setWaModal({...waModal,error:'Choose a connected number.'});
     const cleanPhone = waModal.phone.trim();
     const cleanMsg = waModal.message.trim();
     if (!cleanPhone) {
@@ -246,6 +256,7 @@ export const DashboardOverview: React.FC = () => {
     setWaModal({ ...waModal, error: undefined, success: undefined });
     try {
       const res = await apiClient.post('/whatsapp/birthday/send-wish', {
+        accountId: sender.id,
         student_id: waModal.student.studentId,
         phone: cleanPhone,
         text: cleanMsg,
@@ -270,6 +281,7 @@ export const DashboardOverview: React.FC = () => {
         setWaModal({ ...waModal, error: res.data?.message || 'Failed to send WhatsApp message.' });
       }
     } catch (e: any) {
+      if (e.response?.status === 404) numbers.refresh();
       setWaModal({
         ...waModal,
         error: e?.response?.data?.message || e?.message || 'Failed to send WhatsApp message.'
@@ -1012,7 +1024,7 @@ export const DashboardOverview: React.FC = () => {
               gap: '6px'
             }}>
               <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: isWhatsAppConnected ? '#10b981' : '#f59e0b' }} />
-              {isWhatsAppConnected ? 'WhatsApp Connected' : 'WhatsApp Offline'}
+              {birthdayDefault ? accountName(birthdayDefault) : 'WhatsApp'} ? {numbers.error ? 'Unavailable' : isWhatsAppConnected ? 'Online' : 'Offline'}
             </span>
           </div>
         </div>
@@ -1272,6 +1284,8 @@ export const DashboardOverview: React.FC = () => {
               </button>
             </div>
 
+            <Sender numbers={numbers} purpose="birthday" value={choice} onChange={choose} disabled={sendingWa}/>
+            {!canSend && <a href="/messages#wa-numbers">Check WhatsApp Numbers</a>}
             {/* Recipient Phone Selector */}
             <div style={{ marginBottom: '14px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -1281,9 +1295,9 @@ export const DashboardOverview: React.FC = () => {
                 <span style={{
                   fontSize: '11px',
                   fontWeight: 700,
-                  color: isWhatsAppConnected ? '#059669' : '#d97706'
+                  color: canSend ? '#059669' : '#d97706'
                 }}>
-                  {isWhatsAppConnected ? '● Server WhatsApp Connected' : '● Server WhatsApp Disconnected'}
+                  {canSend ? '● Server WhatsApp Connected' : '● Server WhatsApp Disconnected'}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1569,7 +1583,7 @@ export const DashboardOverview: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={sendingWa || !waModal.message.trim() || !waModal.phone.trim()}
+                  disabled={!canSend || sendingWa || !waModal.message.trim() || !waModal.phone.trim()}
                   onClick={handleSendBirthdayWhatsApp}
                   style={{
                     padding: '10px 20px',
@@ -1583,7 +1597,7 @@ export const DashboardOverview: React.FC = () => {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    opacity: sendingWa || !waModal.message.trim() || !waModal.phone.trim() ? 0.65 : 1,
+                    opacity: !canSend || sendingWa || !waModal.message.trim() || !waModal.phone.trim() ? 0.65 : 1,
                     boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)'
                   }}
                 >
