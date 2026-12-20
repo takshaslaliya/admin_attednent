@@ -71,7 +71,10 @@ export interface MonthBreakdownItem {
   overall_percentage: number;
 }
 
+interface RecipientTag { id: number; name: string }
+
 interface StudentDetail {
+  tags?: RecipientTag[];
   student_id: number;
   student_code: string;
   name: string;
@@ -324,7 +327,11 @@ export const AttendanceReportsView: React.FC = () => {
   });
 
   // Bulk Selection
-  const [selectedStudentIds, setSelectedStudentIds] = useState<number[]>([]);
+  const [checkedIds, setSelectedStudentIds] = useState<number[] | null>(null);
+  const reportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter]);
+  const [loadedReportKey, setLoadedReportKey] = useState('');
+  const reportReady = !loading && !error && reportKey === loadedReportKey;
+  const [recipientTags, setRecipientTags] = useState<RecipientTag[]>([]);
 
   // Modals & Preview Configuration
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
@@ -616,7 +623,8 @@ export const AttendanceReportsView: React.FC = () => {
         session_type: sessionType,
         start_date: startDate,
         end_date: endDate,
-        floor_id: floorFilter
+        floor_id: floorFilter,
+        include_tags: true
       };
 
       const res = await apiClient.post('/attendance/reports/generate', payload);
@@ -625,8 +633,7 @@ export const AttendanceReportsView: React.FC = () => {
       if (res.data?.success && res.data?.data) {
         setSummary(res.data.data.summary);
         setStudents(res.data.data.students || []);
-        // By default, select all students for easy preview & reporting
-        setSelectedStudentIds((res.data.data.students || []).map((s: StudentDetail) => s.student_id));
+        setLoadedReportKey(reportKey);
       } else {
         setError(res.data?.message || 'Failed to generate report');
       }
@@ -837,7 +844,7 @@ export const AttendanceReportsView: React.FC = () => {
   }, [matrixStudentFilter, matrixRoomFilter, students, summary]);
 
   // Filtered & Sorted Students
-  const filteredStudents = useMemo(() => {
+  const tableStudents = useMemo(() => {
     return students
       .filter((stu) => {
         if (searchQuery.trim()) {
@@ -869,6 +876,35 @@ export const AttendanceReportsView: React.FC = () => {
       });
   }, [students, searchQuery, statusFilter, sortBy]);
 
+  const tagOptions = useMemo(() => {
+    const options = new Map<number, RecipientTag>();
+    for (const student of students) {
+      for (const tag of student.tags || []) options.set(tag.id, tag);
+    }
+    // Retain a missing tag after refresh so an empty match never means everyone.
+    for (const tag of recipientTags) if (!options.has(tag.id)) options.set(tag.id, tag);
+    return Array.from(options.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [students, recipientTags]);
+
+  const filteredStudents = useMemo(() => {
+    if (!recipientTags.length) return tableStudents;
+    const ids = new Set(recipientTags.map(tag => tag.id));
+    return tableStudents.filter(student => student.tags?.some(tag => ids.has(tag.id)));
+  }, [tableStudents, recipientTags]);
+
+  const selectedStudentIds = useMemo(() => {
+    if (!reportReady) return [];
+    const checked = checkedIds === null ? null : new Set(checkedIds);
+    return Array.from(new Set(filteredStudents
+      .map(student => student.student_id)
+      .filter(id => !checked || checked.has(id))));
+  }, [checkedIds, filteredStudents, reportReady]);
+
+  const changeRecipientTags = (tags: RecipientTag[]) => {
+    setRecipientTags(tags);
+    setSelectedStudentIds(tags.length ? tableStudents.map(student => student.student_id) : []);
+  };
+
   // Bulk Selection Handlers
   const handleSelectAll = () => {
     if (selectedStudentIds.length === filteredStudents.length) {
@@ -879,9 +915,9 @@ export const AttendanceReportsView: React.FC = () => {
   };
 
   const handleToggleStudent = (id: number) => {
-    setSelectedStudentIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
-    );
+    setSelectedStudentIds(selectedStudentIds.includes(id)
+      ? selectedStudentIds.filter(selected => selected !== id)
+      : [...selectedStudentIds, id]);
   };
 
   // Open Preview Modal
@@ -1070,7 +1106,7 @@ export const AttendanceReportsView: React.FC = () => {
     const baseIdempotencyKey = `send_${previewRecipient}_${sessionType}_${startDate}_${Date.now()}`;
 
     try {
-      const BATCH_SIZE = attachReportImage ? 8 : selectedStudentIds.length;
+      const BATCH_SIZE = attachReportImage ? 8 : 25;
       const totalSelected = selectedStudentIds.length;
       const combinedResults: any[] = [];
       let totalSent = 0;
@@ -1845,6 +1881,39 @@ export const AttendanceReportsView: React.FC = () => {
               </ResponsiveContainer>
             </div>
           </div>
+        </section>
+      )}
+
+      {students.length > 0 && (
+        <section className="report-recipient-tags" aria-label="Select recipients by tag">
+          <strong><Tag size={16} /> Select recipients by tag</strong>
+          {!reportReady && <span>Generate the current report before selecting recipients.</span>}
+          {tagOptions.length ? (
+            <>
+              <span>Choosing tags selects students with any of them within the current filters. Review the list below before sending.</span>
+              <div className="report-tag-options">
+                {tagOptions.map(tag => {
+                  const active = recipientTags.some(item => item.id === tag.id);
+                  return (
+                    <button type="button" key={tag.id} disabled={!reportReady} aria-pressed={active}
+                      onClick={() => changeRecipientTags(active
+                        ? recipientTags.filter(item => item.id !== tag.id)
+                        : [...recipientTags, tag])}>
+                      {active && '✓ '}{tag.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {recipientTags.length > 0 && (
+                <div aria-live="polite">
+                  {filteredStudents.length} matching students · {selectedStudentIds.length} selected
+                  <button type="button" onClick={() => changeRecipientTags([])}>Clear tags and selection</button>
+                </div>
+              )}
+            </>
+          ) : <span>{students.every(student => Array.isArray(student.tags))
+            ? 'No students in this report have tags.'
+            : 'Tag selection unavailable. Update the report API and refresh.'}</span>}
         </section>
       )}
 
@@ -2658,6 +2727,9 @@ export const AttendanceReportsView: React.FC = () => {
                     <div style={{ fontSize: '0.72rem', color: '#4338ca', fontWeight: 700 }}>SELECTED RECIPIENTS</div>
                     <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#1e1b4b' }}>
                       {selectedStudentIds.length} Students
+                      {recipientTags.length > 0 && (
+                        <div style={{ fontSize: '0.85rem' }}>Matching any of {recipientTags.map(tag => tag.name).join(', ')}</div>
+                      )}
                     </div>
                   </div>
                   <div style={{ background: '#ecfdf5', padding: '10px 14px', borderRadius: '8px' }}>
