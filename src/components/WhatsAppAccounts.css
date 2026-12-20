@@ -1,0 +1,20 @@
+﻿.wa-panel,.wa-tile,.wa-sender{display:flex;flex-direction:column;gap:12px;min-width:0;color:#16263d}
+.wa-panel{padding:clamp(14px,3vw,26px);border:1px solid #dae3ed;border-radius:18px;background:#fff;gap:20px;scroll-margin-top:92px}
+.wa-panel h2,.wa-panel h3{font-weight:750;margin:0 auto 0 0;font-size:19px}
+.wa-panel h3{font-size:16px;margin-bottom:12px}
+.wa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px}
+.wa-tile{padding:16px;background:#f8fafc;border:1px solid #dfe7ef;border-radius:12px;font-size:14px;overflow-wrap:anywhere}
+.wa-row{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:0;border:none;margin:0;min-width:0}
+.wa-row strong{margin-right:auto}
+.wa-sender{font-size:13px;font-weight:650;gap:6px;margin-bottom:14px}
+.wa-tile .wa-sender{margin-bottom:0}
+.wa-panel button,.wa-panel select,.wa-sender select{font:inherit;border:1px solid #cbd5e1;border-radius:9px;color:#243650;background:white;padding:10px 12px;cursor:pointer;max-width:100%}
+.wa-panel button{font-size:13px;font-weight:650}
+.wa-panel button:hover:enabled{border-color:#4f46e5}
+.wa-panel button.wa-primary{background:#4338ca;border-color:#4338ca;color:white}
+.wa-panel button:disabled,.wa-sender select:disabled{opacity:.6;cursor:default}
+.wa-online,.wa-warning{font-size:13px;font-weight:600;color:#047857}
+.wa-warning{color:#92400e}
+.wa-tile small{color:#586984}
+.wa-tile small:empty{display:none}
+.wa-tile svg{max-width:100%;height:auto;align-self:center;background:white;padding:12px}

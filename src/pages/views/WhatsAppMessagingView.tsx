@@ -4,45 +4,24 @@ import {
   CheckSquare, 
   XSquare, 
   RefreshCw, 
-  Smartphone, 
   Search, 
-  CheckCircle2, 
-  AlertCircle, 
-  LogOut, 
-  QrCode, 
-  User, 
-  Phone, 
   Filter, 
   Calendar, 
-  Layers, 
-  Clock, 
-  Users, 
   Check, 
-  Tag,
-  Bold,
-  Italic,
-  Strikethrough,
-  Image as ImageIcon,
-  FileText,
-  Sparkles,
   Upload
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
+import {Sender, useNumbers, WhatsAppAccounts} from '../../components/WhatsAppAccounts';
+import {selectedAccount,accountName} from '../../services/whatsappAccounts';
 import apiClient from '../../services/apiClient';
 import { useConfirm } from '../../context/ConfirmContext';
 import { HamsCard } from '../../components/HamsCard';
 
-interface ConnectedUser {
-  phone: string;
-  name: string;
-}
-
 export const WhatsAppMessagingView: React.FC = () => {
   const confirm = useConfirm();
-  const [waStatus, setWaStatus] = useState<string>('connecting');
-  const [qrCodeData, setQrCodeData] = useState<string>('');
-  const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const numbers = useNumbers();
+  const [choice, choose] = useState('');
+  const sender = selectedAccount(numbers.data,numbers.personal,undefined,choice);
+  const isConnected = numbers.ready && sender?.status === 'open';
 
   const [messageText, setMessageText] = useState<string>(
     'Jai Swaminarayan {name},\nThis is a notification regarding your {session_name} on {date}.\nStatus: {status}\nRoom: {room number}, Floor: {floor}.\nPlease ensure timely presence.'
@@ -60,7 +39,6 @@ export const WhatsAppMessagingView: React.FC = () => {
     }
   };
   
-  const [loading, setLoading] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
   const [floors, setFloors] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -103,7 +81,6 @@ export const WhatsAppMessagingView: React.FC = () => {
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    fetchWaStatus();
     fetchMetadata();
 
     // Check if a template was passed from Templates page
@@ -118,35 +95,13 @@ export const WhatsAppMessagingView: React.FC = () => {
       } catch(e) {}
     }
 
-    // Auto-poll status every 3 seconds for snappy QR scan detection
-    const interval = setInterval(fetchWaStatus, 3000);
-    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
     fetchSessionAttendance();
   }, [startDate, endDate, selectedSession]);
 
-  const fetchWaStatus = async () => {
-    try {
-      const res = await apiClient.get('/whatsapp/status');
-      const data = res.data?.data || res.data;
-      if (data) {
-        setWaStatus(data.status || 'disconnected');
-        setQrCodeData(data.qr || '');
-        if (data.user && (data.user.phone || data.user.name)) {
-          setConnectedUser(data.user);
-        } else {
-          setConnectedUser(null);
-        }
-      }
-    } catch (e) {
-      console.error('Error fetching WA status:', e);
-    }
-  };
-
   const fetchMetadata = async () => {
-    setLoading(true);
     try {
       const [stuRes, flRes, sessRes, repRes, tagRes, tplRes] = await Promise.all([
         apiClient.get('/students'),
@@ -169,8 +124,6 @@ export const WhatsAppMessagingView: React.FC = () => {
       if (repRes.data.success) setReportData(repRes.data);
     } catch (e) {
       console.error(e);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -288,41 +241,6 @@ export const WhatsAppMessagingView: React.FC = () => {
     }
   };
 
-  const handleConnect = async () => {
-    setConnecting(true);
-    try {
-      await apiClient.post('/whatsapp/connect');
-      await fetchWaStatus();
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    const isConfirmed = await confirm({
-      title: 'Disconnect WhatsApp Session',
-      message: 'Are you sure you want to disconnect this WhatsApp number from the server?',
-      warningNote: 'You will need to scan the QR code again with your mobile device to re-link WhatsApp.',
-      confirmText: 'Yes, Disconnect',
-      type: 'danger',
-      icon: 'shield'
-    });
-    if (!isConfirmed) return;
-
-    try {
-      await apiClient.post('/whatsapp/disconnect');
-      setWaStatus('disconnected');
-      setQrCodeData('');
-      setConnectedUser(null);
-      alert('WhatsApp disconnected. You can now scan with a new number.');
-      setTimeout(handleConnect, 1000);
-    } catch (e) {
-      alert('Failed to disconnect WhatsApp');
-    }
-  };
-
   const handleCheckboxChange = (id: string, checked: boolean) => {
     setSelectedStudentIds(prev => {
       const next = new Set(prev);
@@ -414,8 +332,8 @@ export const WhatsAppMessagingView: React.FC = () => {
   };
 
   const handleSendMessages = async () => {
-    if (waStatus !== 'open') {
-      alert('WhatsApp is not connected! Please scan the QR code first.');
+    if (!sender || !isConnected) {
+      alert('Choose a connected WhatsApp number first.');
       return;
     }
     if (selectedStudentIds.size === 0) {
@@ -429,7 +347,7 @@ export const WhatsAppMessagingView: React.FC = () => {
 
     const isConfirmed = await confirm({
       title: 'Send WhatsApp Broadcast',
-      message: `Are you sure you want to dispatch this WhatsApp broadcast to ${selectedStudentIds.size} recipient${selectedStudentIds.size > 1 ? 's' : ''}?`,
+      message: `Are you sure you want to send from ${accountName(sender)} to ${selectedStudentIds.size} recipient${selectedStudentIds.size > 1 ? 's' : ''}?`,
       warningNote: 'Messages will be dispatched safely with 1-2 second rate limits.',
       confirmText: `Dispatch to ${selectedStudentIds.size} Recipient${selectedStudentIds.size > 1 ? 's' : ''}`,
       type: 'primary',
@@ -523,16 +441,17 @@ export const WhatsAppMessagingView: React.FC = () => {
       }
 
       const res = await apiClient.post('/whatsapp/send', { 
-        messages, 
+        accountId: sender.id, messages,
         default_image_url: imageUrl ? imageUrl.trim() : null 
       }, { timeout: 1800000 });
       if (res.data.success) {
-        alert(res.data.message || `Dispatched ${messages.length} WhatsApp message(s) successfully!`);
+        alert(res.data.data?.skipped ? (res.data.data.reason || 'Broadcast skipped.') : res.data.message || 'Broadcast queued.');
       } else {
         alert('Failed: ' + res.data.message);
       }
     } catch (err: any) {
-      alert('Send error: ' + err.message);
+      if (err.response?.status === 404) numbers.refresh();
+      alert(err.response?.data?.message || err.message);
     } finally {
       setSending(false);
     }
@@ -610,201 +529,15 @@ export const WhatsAppMessagingView: React.FC = () => {
     return true;
   });
 
-  const isConnected = waStatus === 'open';
 
   return (
     <div style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '1280px' }} className="animate-fade-in">
       
-      {/* WhatsApp Connection Status Header */}
-      <HamsCard padding="24px">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div style={{
-              padding: '12px',
-              backgroundColor: isConnected ? '#ecfdf5' : '#fffbeb',
-              borderRadius: '12px',
-              color: isConnected ? '#10b981' : '#f59e0b'
-            }}>
-              <Smartphone size={26} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
-                WhatsApp Gateway Status
-              </h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                <span style={{
-                  display: 'inline-block',
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  backgroundColor: isConnected ? '#10b981' : '#f59e0b',
-                }} />
-                <span style={{ fontSize: '13px', fontWeight: 700, color: isConnected ? '#10b981' : '#f59e0b', textTransform: 'capitalize' }}>
-                  {waStatus}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button
-              onClick={fetchWaStatus}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                backgroundColor: '#f8fafc',
-                border: '1px solid #cbd5e1',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              <RefreshCw size={14} /> Refresh
-            </button>
-            {isConnected && (
-              <button
-                onClick={handleDisconnect}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 14px',
-                  backgroundColor: '#fef2f2',
-                  border: '1px solid #fecaca',
-                  color: '#dc2626',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                <LogOut size={14} /> Disconnect
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* CONNECTED STATE: Show Linked Number and Profile */}
-        {isConnected && (
-          <div style={{
-            marginTop: '20px',
-            padding: '18px 20px',
-            backgroundColor: '#f0fdf4',
-            borderRadius: '12px',
-            border: '1px solid #bbf7d0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '16px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Phone size={18} style={{ color: '#16a34a' }} />
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803d', textTransform: 'uppercase', display: 'block' }}>Connected Number</span>
-                  <span style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
-                    {connectedUser?.phone ? `+${connectedUser.phone}` : 'Active WhatsApp Gateway'}
-                  </span>
-                </div>
-              </div>
-
-              {connectedUser?.name && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderLeft: '2px solid #bbf7d0', paddingLeft: '20px' }}>
-                  <User size={18} style={{ color: '#16a34a' }} />
-                  <div>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803d', textTransform: 'uppercase', display: 'block' }}>Linked Name / Profile</span>
-                    <span style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
-                      {connectedUser.name}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <span style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              backgroundColor: '#dcfce7',
-              color: '#15803d',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700
-            }}>
-              <CheckCircle2 size={15} /> System Ready to Broadcast
-            </span>
-          </div>
-        )}
-
-        {/* NOT CONNECTED STATE: Show QR Code */}
-        {!isConnected && (
-          <div style={{
-            marginTop: '20px',
-            padding: '24px',
-            backgroundColor: '#f8fafc',
-            borderRadius: '14px',
-            border: '1.5px dashed #cbd5e1',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center'
-          }}>
-            {qrCodeData ? (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <QrCode size={20} color="#2563eb" />
-                  <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
-                    Scan QR Code to Link WhatsApp
-                  </h4>
-                </div>
-                <p style={{ fontSize: '13px', color: '#64748b', maxWidth: '440px', marginBottom: '16px' }}>
-                  Open WhatsApp on your phone &gt; Settings / Menu &gt; <strong>Linked Devices</strong> &gt; <strong>Link a Device</strong> and point your camera at this QR code.
-                </p>
-                <div style={{
-                  padding: '16px',
-                  backgroundColor: '#ffffff',
-                  borderRadius: '16px',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                  border: '1px solid #e2e8f0'
-                }}>
-                  <QRCodeSVG value={qrCodeData} size={220} />
-                </div>
-              </>
-            ) : (
-              <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-                <AlertCircle size={32} color="#f59e0b" />
-                <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                  WhatsApp is currently disconnected
-                </h4>
-                <button
-                  onClick={handleConnect}
-                  disabled={connecting}
-                  style={{
-                    padding: '10px 20px',
-                    backgroundColor: '#3b82f6',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontWeight: 700,
-                    fontSize: '14px'
-                  }}
-                >
-                  {connecting ? 'Initializing connection...' : 'Connect WhatsApp Now'}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </HamsCard>
+      <WhatsAppAccounts numbers={numbers}/>
 
       {/* Message Composer Card */}
       <HamsCard padding="24px">
+        <Sender numbers={numbers} value={choice} onChange={choose} disabled={sending}/>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: 0 }}>

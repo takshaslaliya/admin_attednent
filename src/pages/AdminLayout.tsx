@@ -89,7 +89,7 @@ export const AdminLayout: React.FC = () => {
       return { title: 'Floor String Generator', subtitle: 'Generate and manage floor-wise unique security strings (1 string per floor)' };
     }
     if (p === '/messages') {
-      return { title: 'WhatsApp Automation', subtitle: 'Broadcast real-time attendance alerts to students' };
+      return { title: 'WhatsApp Automation', subtitle: 'Manage sending numbers, daily wishes and broadcasts' };
     }
     if (p === '/templates' || p === '/whatsapp-templates') {
       return { title: 'WhatsApp Message Templates', subtitle: 'Create & manage reusable message templates with dynamic variables and images' };
