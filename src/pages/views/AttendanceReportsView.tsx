@@ -83,6 +83,10 @@ interface StudentDetail {
   parent_phone: string;
   room_number: string;
   floor_id: number;
+  city?: string | null;
+  student_status?: string | null;
+  is_active?: boolean;
+  is_alumni?: boolean;
   sessions_conducted: number;
   sessions_attended: number;
   total_absences: number;
@@ -291,6 +295,10 @@ export const AttendanceReportsView: React.FC = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [floorFilter, setFloorFilter] = useState('all');
+  const [studentTypeFilter, setStudentTypeFilter] = useState<'regular' | 'alumni' | 'both'>('regular');
+  const [cityFilter, setCityFilter] = useState('');
+  const [debouncedCityFilter, setDebouncedCityFilter] = useState('');
+  const [availableCities, setAvailableCities] = useState<string[]>([]);
 
   // Available metadata
   const [availableMonths, setAvailableMonths] = useState<Array<{ value: string; label: string }>>([]);
@@ -330,7 +338,7 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Bulk Selection
   const [checkedIds, setSelectedStudentIds] = useState<number[] | null>(null);
-  const reportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter]);
+  const reportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, cityFilter.trim().toLowerCase()]);
   const [loadedReportKey, setLoadedReportKey] = useState('');
   const reportReady = !loading && !error && reportKey === loadedReportKey;
   const [recipientTags, setRecipientTags] = useState<RecipientTag[]>([]);
@@ -615,9 +623,22 @@ export const AttendanceReportsView: React.FC = () => {
     }
   };
 
+  // Debounce city text input so typing does not spam report API requests
+  useEffect(() => {
+    const trimmed = cityFilter.trim();
+    if (!trimmed) {
+      setDebouncedCityFilter('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedCityFilter(trimmed), 300);
+    return () => window.clearTimeout(timer);
+  }, [cityFilter]);
+
   // Generate Report
-  const handleGenerateReport = async () => {
+  const handleGenerateReport = async (cityOverride?: string) => {
     const reqId = ++latestRequestIdRef.current;
+    const effectiveCity = (cityOverride !== undefined ? cityOverride : cityFilter).trim();
+    const reqReportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, effectiveCity.toLowerCase()]);
     setLoading(true);
     setError(null);
     try {
@@ -626,6 +647,8 @@ export const AttendanceReportsView: React.FC = () => {
         start_date: startDate,
         end_date: endDate,
         floor_id: floorFilter,
+        student_type: studentTypeFilter,
+        ...(effectiveCity ? { city: effectiveCity } : {}),
         include_tags: true
       };
 
@@ -635,7 +658,10 @@ export const AttendanceReportsView: React.FC = () => {
       if (res.data?.success && res.data?.data) {
         setSummary(res.data.data.summary);
         setStudents(res.data.data.students || []);
-        setLoadedReportKey(reportKey);
+        if (Array.isArray(res.data.data.available_cities)) {
+          setAvailableCities(res.data.data.available_cities);
+        }
+        setLoadedReportKey(reqReportKey);
       } else {
         setError(res.data?.message || 'Failed to generate report');
       }
@@ -653,16 +679,16 @@ export const AttendanceReportsView: React.FC = () => {
   // Auto-generate report whenever filters change in preset or month mode
   useEffect(() => {
     if (startDate && endDate && filterMode !== 'custom') {
-      handleGenerateReport();
+      handleGenerateReport(debouncedCityFilter);
     }
-  }, [sessionType, startDate, endDate, floorFilter, filterMode]);
+  }, [sessionType, startDate, endDate, floorFilter, studentTypeFilter, debouncedCityFilter, filterMode]);
 
-  // In custom mode, still auto-refresh if sessionType or floorFilter toggles
+  // In custom mode, still auto-refresh if sessionType, floorFilter, studentTypeFilter, or city toggles
   useEffect(() => {
     if (startDate && endDate && filterMode === 'custom') {
-      handleGenerateReport();
+      handleGenerateReport(debouncedCityFilter);
     }
-  }, [sessionType, floorFilter]);
+  }, [sessionType, floorFilter, studentTypeFilter, debouncedCityFilter]);
 
   // Robust Monthly Breakdown Fallback Helpers
   const getStudentBreakdown = (student: StudentDetail | null | undefined): MonthBreakdownItem[] => {
@@ -855,7 +881,8 @@ export const AttendanceReportsView: React.FC = () => {
           const matchPhone = stu.phone_number?.includes(q) || stu.parent_phone?.includes(q);
           const matchRoom = String(stu.room_number).toLowerCase().includes(q);
           const matchCode = String(stu.student_code).toLowerCase().includes(q);
-          if (!matchName && !matchPhone && !matchRoom && !matchCode) return false;
+          const matchCity = (stu.city || '').toLowerCase().includes(q);
+          if (!matchName && !matchPhone && !matchRoom && !matchCode && !matchCity) return false;
         }
 
         if (statusFilter === 'present') return stu.sessions_attended > 0;
@@ -1150,7 +1177,9 @@ export const AttendanceReportsView: React.FC = () => {
           report_params: {
             session_type: sessionType,
             start_date: startDate,
-            end_date: endDate
+            end_date: endDate,
+            student_type: studentTypeFilter,
+            ...(cityFilter.trim() ? { city: cityFilter.trim() } : {})
           },
           custom_note: customNote.trim() || undefined,
           custom_template: activeTemplateText,
@@ -1204,6 +1233,8 @@ export const AttendanceReportsView: React.FC = () => {
     const headers = [
       'Student Name',
       'Student Code',
+      'Type',
+      'City',
       'Room Number',
       'Phone Number',
       'Parent Phone',
@@ -1219,6 +1250,8 @@ export const AttendanceReportsView: React.FC = () => {
     const rows = students.map((s) => [
       `"${s.name.replace(/"/g, '""')}"`,
       `"${s.student_code}"`,
+      `"${s.is_alumni ? 'Alumni' : 'Regular'}"`,
+      `"${(s.city || '').replace(/"/g, '""')}"`,
       `"${s.room_number || ''}"`,
       `"${s.phone_number || ''}"`,
       `"${s.parent_phone || ''}"`,
@@ -1759,10 +1792,56 @@ export const AttendanceReportsView: React.FC = () => {
           </div>
 
           <div className="filter-input-group">
+            <label>Student Type</label>
+            <select
+              className="filter-select"
+              value={studentTypeFilter}
+              onChange={(e) => setStudentTypeFilter(e.target.value as 'regular' | 'alumni' | 'both')}
+            >
+              <option value="regular">Regular</option>
+              <option value="alumni">Alumni</option>
+              <option value="both">Both (Regular &amp; Alumni)</option>
+            </select>
+          </div>
+
+          <div className="filter-input-group">
+            <label>City Filter</label>
+            <div className="filter-city-wrap">
+              <input
+                type="text"
+                list="report-city-options"
+                className="filter-city-input"
+                placeholder="All Cities (type city name)"
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+              />
+              {cityFilter && (
+                <button
+                  type="button"
+                  className="filter-city-clear"
+                  onClick={() => {
+                    setCityFilter('');
+                    setDebouncedCityFilter('');
+                  }}
+                  title="Clear city filter"
+                  aria-label="Clear city filter"
+                >
+                  <X size={14} />
+                </button>
+              )}
+              <datalist id="report-city-options">
+                {availableCities.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          <div className="filter-input-group">
             <label>&nbsp;</label>
             <button
               className="generate-btn"
-              onClick={handleGenerateReport}
+              onClick={() => handleGenerateReport()}
               disabled={loading || !startDate || !endDate}
             >
               {loading ? (
@@ -1800,7 +1879,14 @@ export const AttendanceReportsView: React.FC = () => {
               </div>
             </div>
             <div className="kpi-card-value">{summary.total_registered_students}</div>
-            <div className="kpi-card-subtext">Active enrolled students</div>
+            <div className="kpi-card-subtext">
+              {studentTypeFilter === 'alumni'
+                ? 'Alumni students'
+                : studentTypeFilter === 'both'
+                  ? 'Regular & alumni students'
+                  : 'Active enrolled students'}
+              {cityFilter.trim() ? ` in ${cityFilter.trim()}` : ''}
+            </div>
           </div>
 
           {/* Avg. Overall Attendance Percentage */}
@@ -2023,7 +2109,7 @@ export const AttendanceReportsView: React.FC = () => {
               <input
                 type="text"
                 className="search-input-field"
-                placeholder="Search by student name, phone number, room, or code..."
+                placeholder="Search by student name, phone number, room, city, or code..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -2145,8 +2231,16 @@ export const AttendanceReportsView: React.FC = () => {
                                 {stu.name.charAt(0).toUpperCase()}
                               </div>
                               <div>
-                                <div className="student-name-text">{stu.name}</div>
-                                <div className="student-code-text">Code: {stu.student_code}</div>
+                                <div className="student-name-text">
+                                  {stu.name}
+                                  {stu.is_alumni && (
+                                    <span className="student-type-badge alumni">Alumni</span>
+                                  )}
+                                </div>
+                                <div className="student-code-text">
+                                  Code: {stu.student_code}
+                                  {stu.city ? ` • ${stu.city}` : ''}
+                                </div>
                               </div>
                             </div>
                           </td>
