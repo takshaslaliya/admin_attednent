@@ -1,3 +1,4 @@
+import { MessageHistory } from '../../components/MessageHistory';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import html2canvas from 'html2canvas';
@@ -279,6 +280,7 @@ function renderClientTemplate(
 }
 
 export const AttendanceReportsView: React.FC = () => {
+  const [latestJob,setLatestJob] = useState<number | null>(null);
   // Multi-Session Selection State
   const [selectedSessions, setSelectedSessions] = useState<string[]>(['all']);
 
@@ -1103,9 +1105,10 @@ export const AttendanceReportsView: React.FC = () => {
     setSendingNotifications(true);
     setSendProgress('');
 
-    const baseIdempotencyKey = `send_${previewRecipient}_${sessionType}_${startDate}_${Date.now()}`;
+    let jobId: number | null = null;
 
     try {
+      const baseIdempotencyKey = crypto.randomUUID();
       const BATCH_SIZE = attachReportImage ? 8 : 25;
       const totalSelected = selectedStudentIds.length;
       const combinedResults: any[] = [];
@@ -1134,13 +1137,16 @@ export const AttendanceReportsView: React.FC = () => {
 
         setSendProgress(
           totalBatches > 1
-            ? `Sending batch ${batchNumber}/${totalBatches}...`
-            : `Sending reports (${totalSelected})...`
+            ? `Preparing batch ${batchNumber}/${totalBatches}...`
+            : `Preparing reports (${totalSelected})...`
         );
 
         const payload: any = {
           recipient_type: previewRecipient,
           student_ids: batchIds,
+          bulk_id: baseIdempotencyKey,
+          bulk_offset: startIdx,
+          bulk_total: totalSelected,
           report_params: {
             session_type: sessionType,
             start_date: startDate,
@@ -1154,6 +1160,7 @@ export const AttendanceReportsView: React.FC = () => {
 
         const res = await apiClient.post('/attendance/reports/send-notifications', payload);
         if (res.data?.success) {
+          if (res.data.data?.id) jobId = res.data.data.id;
           totalSent += Number(res.data.stats?.sent || 0);
           totalFailed += Number(res.data.stats?.failed || 0);
           if (Array.isArray(res.data.results)) {
@@ -1164,6 +1171,11 @@ export const AttendanceReportsView: React.FC = () => {
         }
       }
 
+      if (jobId) {
+        setPreviewModalOpen(false);
+        setLatestJob(jobId);
+        return;
+      }
       setDeliveryResults({
         success: true,
         message: `Processed ${totalSelected} notifications: ${totalSent} successful, ${totalFailed} failed.`,
@@ -1917,6 +1929,7 @@ export const AttendanceReportsView: React.FC = () => {
         </section>
       )}
 
+      <MessageHistory latest={latestJob}/>
       {/* 4. Action & Bulk Notification Bar */}
       <section className="action-selection-bar">
         <div className="selection-info">

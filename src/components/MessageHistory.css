@@ -1,0 +1,27 @@
+.wa-history { background:#fff; border:1px solid #dde5ed; border-radius:16px; padding:18px; color:#1e293b; font-size:14px; min-width:0; scroll-margin-top:80px; }
+.wa-history header,.wa-history footer,.wa-actions,.wa-history strong,.wa-items summary { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:space-between; }
+.wa-history strong { font-size:16px; }
+.wa-history small,.wa-history p { display:block; font-size:13px; color:#53657e; margin:6px 0 12px; line-height:1.5; }
+.wa-history button { cursor:pointer; background:white; border:1px solid #dce3ea; color:#334155; display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:9px; font:inherit; }
+.wa-history button:disabled { opacity:.55; cursor:default; }
+.wa-history button:hover { background:#f0f7ff; }
+.wa-history .wa-summary { width:100%; display:grid; grid-template-columns:1fr auto auto auto; gap:14px; text-align:left; padding:14px 6px; border:none; }
+.wa-history .wa-summary small { margin:2px 0 0; overflow-wrap:anywhere; }
+.wa-job,.wa-items details { border-top:1px solid #e2e8f0; }
+.wa-history .wa-state { padding:4px 9px; border-radius:12px; font-size:12px; font-weight:600; background:#e0edff; color:#1d4ed8; }
+.wa-state:is([data-state=completed],[data-state=sent]) { color:#056344; background:#d1fae5; }
+.wa-state:is([data-state=failed],[data-state=unknown],[data-state=incomplete]) { color:#ad2424; background:#fee2e2; }
+.wa-history [role=alert] { color:#ad2424; }
+.wa-history progress { width:100%; height:8px; accent-color:#059669; }
+.wa-actions { margin:12px 0; font-size:13px; }
+.wa-history .wa-retry,.wa-history .wa-retry:hover { background:#185acb; color:white; }
+.wa-items { overflow:auto; max-height:330px; }
+.wa-items summary { cursor:pointer; padding:9px; font-size:13px; }
+.wa-items summary:hover { background:#f8fafc; }
+.wa-items details { overflow-wrap:anywhere; }
+.wa-items .wa-text { white-space:pre-wrap; }
+@media(max-width:640px) {
+  .wa-history { padding:12px; }
+  .wa-history .wa-summary { grid-template-columns:1fr auto; gap:6px; font-size:13px; }
+}
+@media print { .wa-history { display:none; } }

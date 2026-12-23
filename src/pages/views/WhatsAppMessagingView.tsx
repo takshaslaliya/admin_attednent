@@ -1,3 +1,4 @@
+import { MessageHistory } from '../../components/MessageHistory';
 import React, { useEffect, useState, useRef } from 'react';
 import { 
   Send, 
@@ -17,6 +18,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { HamsCard } from '../../components/HamsCard';
 
 export const WhatsAppMessagingView: React.FC = () => {
+  const [latestJob,setLatestJob] = useState<number | null>(null);
   const confirm = useConfirm();
   const numbers = useNumbers();
   const [choice, choose] = useState('');
@@ -348,7 +350,7 @@ export const WhatsAppMessagingView: React.FC = () => {
     const isConfirmed = await confirm({
       title: 'Send WhatsApp Broadcast',
       message: `Are you sure you want to send from ${accountName(sender)} to ${selectedStudentIds.size} recipient${selectedStudentIds.size > 1 ? 's' : ''}?`,
-      warningNote: 'Messages will be dispatched safely with 1-2 second rate limits.',
+      warningNote: 'Messages are queued with a 2–3 second pause between sends. Track progress in Message history.',
       confirmText: `Dispatch to ${selectedStudentIds.size} Recipient${selectedStudentIds.size > 1 ? 's' : ''}`,
       type: 'primary',
       icon: 'sparkles' as any
@@ -416,19 +418,21 @@ export const WhatsAppMessagingView: React.FC = () => {
           const studentPhone = s.assigned_mobile || s.phone_number;
           const parentPhone = s.parent_phone || s.father_phone || s.mother_phone;
 
-          if ((recipientTarget === 'student' || recipientTarget === 'both') && studentPhone) {
+          const sameNumber = recipientTarget === 'both' && studentPhone && parentPhone &&
+            String(studentPhone).replace(/\D/g, '') === String(parentPhone).replace(/\D/g, '');
+          if (recipientTarget === 'student' || recipientTarget === 'both') {
             messages.push({
-              phone: studentPhone,
-              text,
-              image_url: imageUrl ? imageUrl.trim() : null
+              label: s.name + ' · ' + sCode + (sameNumber ? ' · student & parent' : ' · student'),
+              phone: studentPhone || '',
+              text
             });
           }
 
-          if ((recipientTarget === 'parent' || recipientTarget === 'both') && parentPhone) {
+          if (recipientTarget === 'parent' || (recipientTarget === 'both' && !sameNumber)) {
             messages.push({
-              phone: parentPhone,
-              text,
-              image_url: imageUrl ? imageUrl.trim() : null
+              label: s.name + ' · ' + sCode + ' · parent',
+              phone: parentPhone || '',
+              text
             });
           }
         }
@@ -441,11 +445,12 @@ export const WhatsAppMessagingView: React.FC = () => {
       }
 
       const res = await apiClient.post('/whatsapp/send', { 
-        accountId: sender.id, messages,
+        accountId: sender.id, messages, bulk_id: crypto.randomUUID(),
         default_image_url: imageUrl ? imageUrl.trim() : null 
       }, { timeout: 1800000 });
       if (res.data.success) {
-        alert(res.data.data?.skipped ? (res.data.data.reason || 'Broadcast skipped.') : res.data.message || 'Broadcast queued.');
+        if (res.data.data?.id) setLatestJob(res.data.data.id);
+        else alert(res.data.data?.skipped ? (res.data.data.reason || 'Broadcast skipped.') : res.data.message || 'Broadcast queued.');
       } else {
         alert('Failed: ' + res.data.message);
       }
@@ -534,6 +539,7 @@ export const WhatsAppMessagingView: React.FC = () => {
     <div style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '1280px' }} className="animate-fade-in">
       
       <WhatsAppAccounts numbers={numbers}/>
+      <MessageHistory latest={latestJob}/>
 
       {/* Message Composer Card */}
       <HamsCard padding="24px">
@@ -829,7 +835,7 @@ export const WhatsAppMessagingView: React.FC = () => {
               boxShadow: isConnected ? '0 4px 14px rgba(79, 70, 229, 0.3)' : 'none',
             }}
           >
-            <Send size={16} /> {sending ? 'Sending Broadcast...' : 'Send WhatsApp Messages'}
+            <Send size={16} /> {sending ? 'Queueing broadcast…' : 'Send WhatsApp Messages'}
           </button>
         </div>
       </HamsCard>
