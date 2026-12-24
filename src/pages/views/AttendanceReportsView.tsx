@@ -100,6 +100,7 @@ interface StudentDetail {
   last_attendance_date: string | null;
   last_attendance_time: string | null;
   monthly_breakdown?: MonthBreakdownItem[];
+  history_omitted?: boolean;
   attendance_history: Array<{
     date: string;
     session_type: string;
@@ -228,6 +229,7 @@ const TEMPLATE_VARIABLES = [
 export const AttendanceReportsView: React.FC = () => {
   const [latestJob,setLatestJob] = useState<number | null>(null);
   const askSender = useSendFrom();
+  const [collecting, setCollecting] = useState('');
   const { admin } = useAuth();
   const personalNumber = permissions(admin?.role).personal;
   // Multi-Session Selection State
@@ -588,6 +590,7 @@ export const AttendanceReportsView: React.FC = () => {
     const effectiveCity = (cityOverride !== undefined ? cityOverride : cityFilter).trim();
     const reqReportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, effectiveCity.toLowerCase()]);
     setLoading(true);
+    setCollecting('');
     setError(null);
     try {
       const payload: any = {
@@ -600,7 +603,14 @@ export const AttendanceReportsView: React.FC = () => {
         include_tags: true
       };
 
-      const res = await apiClient.post('/attendance/reports/generate', payload);
+      let res = await apiClient.post('/attendance/reports/generate', payload);
+      // A long range is collected once from the old portal: keep asking until it is ready.
+      while (reqId === latestRequestIdRef.current && res.data?.code === 'PREPARING') {
+        setCollecting(res.data.message);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (reqId !== latestRequestIdRef.current) return;
+        res = await apiClient.post('/attendance/reports/generate', payload);
+      }
       if (reqId !== latestRequestIdRef.current) return;
 
       if (res.data?.success && res.data?.data) {
@@ -620,9 +630,12 @@ export const AttendanceReportsView: React.FC = () => {
     } finally {
       if (reqId === latestRequestIdRef.current) {
         setLoading(false);
+        setCollecting('');
       }
     }
   };
+  // Leaving the page stops waiting for a long report.
+  useEffect(() => () => { latestRequestIdRef.current++; }, []);
 
   // Auto-generate report whenever filters change in preset or month mode
   useEffect(() => {
@@ -1604,7 +1617,7 @@ export const AttendanceReportsView: React.FC = () => {
             <Sparkles size={24} style={{ color: '#4f46e5' }} />
             <div>
               <h3>Attendance Reports & Analytics</h3>
-              <span>Fetch live HSH verified records for the last 6 months with multi-session support</span>
+              <span>Fetch live HSH verified records for any dates with multi-session support</span>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -1714,7 +1727,7 @@ export const AttendanceReportsView: React.FC = () => {
                   type="date"
                   className="filter-date-input"
                   value={startDate}
-                  min={minDate}
+                  min="2021-09-01"
                   max={maxDate}
                   onChange={(e) => setStartDate(e.target.value)}
                 />
@@ -1725,7 +1738,7 @@ export const AttendanceReportsView: React.FC = () => {
                   type="date"
                   className="filter-date-input"
                   value={endDate}
-                  min={minDate}
+                  min="2021-09-01"
                   max={maxDate}
                   onChange={(e) => setEndDate(e.target.value)}
                 />
@@ -1817,6 +1830,12 @@ export const AttendanceReportsView: React.FC = () => {
           </div>
         </div>
 
+        {collecting && (
+          <div role="status" style={{ padding: '12px 16px', background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '8px', color: '#3730a3', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem' }}>
+            <RefreshCw size={18} className="animate-spin" />
+            <span>{collecting}</span>
+          </div>
+        )}
         {error && (
           <div style={{ padding: '12px 16px', background: '#fee2e2', border: '1px solid #f87171', borderRadius: '8px', color: '#b91c1c', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem' }}>
             <AlertCircle size={18} />
@@ -3306,7 +3325,9 @@ export const AttendanceReportsView: React.FC = () => {
                       {historyModalStudent.attendance_history.length === 0 ? (
                         <tr>
                           <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                            No session records found for this period.
+                            {historyModalStudent.history_omitted
+                              ? 'This period is too long to list every day. Choose fewer sessions or a shorter period.'
+                              : 'No session records found for this period.'}
                           </td>
                         </tr>
                       ) : (
