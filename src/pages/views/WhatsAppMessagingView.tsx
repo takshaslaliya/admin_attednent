@@ -12,18 +12,18 @@ import {
   Upload
 } from 'lucide-react';
 import {Sender, useNumbers, WhatsAppAccounts} from '../../components/WhatsAppAccounts';
-import {selectedAccount,accountName} from '../../services/whatsappAccounts';
+import {selectedAccount} from '../../services/whatsappAccounts';
 import apiClient from '../../services/apiClient';
-import { useConfirm } from '../../context/ConfirmContext';
+import { useSendFrom } from '../../context/SendFromContext';
 import { HamsCard } from '../../components/HamsCard';
 
 export const WhatsAppMessagingView: React.FC = () => {
   const [latestJob,setLatestJob] = useState<number | null>(null);
-  const confirm = useConfirm();
+  const askSender = useSendFrom();
   const numbers = useNumbers();
   const [choice, choose] = useState('');
   const sender = selectedAccount(numbers.data,numbers.personal,undefined,choice);
-  const isConnected = numbers.ready && sender?.status === 'open';
+  const isConnected = numbers.ready && numbers.data.accounts.some(a=>a.status==='open');
 
   const [messageText, setMessageText] = useState<string>(
     'Jai Swaminarayan {name},\nThis is a notification regarding your {session_name} on {date}.\nStatus: {status}\nRoom: {room number}, Floor: {floor}.\nPlease ensure timely presence.'
@@ -334,8 +334,8 @@ export const WhatsAppMessagingView: React.FC = () => {
   };
 
   const handleSendMessages = async () => {
-    if (!sender || !isConnected) {
-      alert('Choose a connected WhatsApp number first.');
+    if (!isConnected) {
+      alert('Connect a WhatsApp number first.');
       return;
     }
     if (selectedStudentIds.size === 0) {
@@ -347,15 +347,14 @@ export const WhatsAppMessagingView: React.FC = () => {
       return;
     }
 
-    const isConfirmed = await confirm({
+    const count = `${selectedStudentIds.size} student${selectedStudentIds.size > 1 ? 's' : ''}`;
+    const picked = await askSender({
       title: 'Send WhatsApp Broadcast',
-      message: `Are you sure you want to send from ${accountName(sender)} to ${selectedStudentIds.size} recipient${selectedStudentIds.size > 1 ? 's' : ''}?`,
-      warningNote: 'Messages are queued with a 2–3 second pause between sends. Track progress in Message history.',
-      confirmText: `Dispatch to ${selectedStudentIds.size} Recipient${selectedStudentIds.size > 1 ? 's' : ''}`,
-      type: 'primary',
-      icon: 'sparkles' as any
+      message: `Your message goes to ${count}${recipientTarget === 'student' ? '' : recipientTarget === 'parent' ? ' (to the parents)' : ' and their parents'}, one at a time with a 2–3 second pause. You can pause it in Message history.`,
+      confirmText: 'Send to ' + count,
+      preselect: sender?.id
     });
-    if (!isConfirmed) return;
+    if (!picked) return;
 
     setSending(true);
     try {
@@ -445,7 +444,7 @@ export const WhatsAppMessagingView: React.FC = () => {
       }
 
       const res = await apiClient.post('/whatsapp/send', { 
-        accountId: sender.id, messages, bulk_id: crypto.randomUUID(),
+        accountId: picked.accountId, messages, bulk_id: crypto.randomUUID(),
         default_image_url: imageUrl ? imageUrl.trim() : null 
       }, { timeout: 1800000 });
       if (res.data.success) {

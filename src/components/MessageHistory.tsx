@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, History, RefreshCw } from 'lucide-react';
+import { ChevronDown, History, Pause, Play, RefreshCw } from 'lucide-react';
+import { useSendFrom } from '../context/SendFromContext';
+import { accountName } from '../services/whatsappAccounts';
+import { useNumbers } from './WhatsAppAccounts';
 import apiClient from '../services/apiClient';
 import './MessageHistory.css';
 
@@ -7,17 +10,22 @@ interface Job {
   id: number; kind: string; account_id: string; created_at: string; status: string;
   total: number; sent: number; failed: number; pending: number; received: number;
   skipped: number; retryable: number; uncertain: number;
+  can_restart: boolean;
 }
 interface Item {
   position_no: number; label: string; phone: string; body: string; status: string;
-  attempts: number; last_error?: string;
+  attempts: number; last_error?: string; account_id?: string | null;
 }
 const labels: Record<string,string> = {
-  pending:'Pending', preparing:'Preparing', running:'Running', completed:'Completed',
+  pending:'Pending', preparing:'Preparing', running:'Running', paused:'Paused', completed:'Completed',
   skipped:'Skipped', incomplete:'Upload interrupted', failed:'Failed', unknown:'Unconfirmed',
   sending:'Sending', sent:'Sent'
 };
-const active = (j: Job) => ['preparing','pending','running'].includes(j.status);
+const kinds: Record<string,string> = { attendance:'Attendance report', alert:'Session alert' };
+const nameOf = (j: Job) => (kinds[j.kind] || 'WhatsApp message') + ' #' + j.id;
+// Right after a pause the last message may still be going out.
+const active = (j: Job & {items?: Item[]}) => ['preparing','pending','running'].includes(j.status) ||
+  Boolean(j.items?.some(i=>i.status==='sending'));
 
 export function MessageHistory({ latest }: { latest: number | null }) {
   const [jobs,setJobs] = useState<Job[]>([]);
@@ -25,7 +33,14 @@ export function MessageHistory({ latest }: { latest: number | null }) {
   const [open,setOpen] = useState<number | null>(null);
   const [detail,setDetail] = useState<(Job & {items: Item[]}) | null>(null);
   const [error,setError] = useState('');
-  const [retrying,setRetrying] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [actionError,setActionError] = useState('');
+  const askSender = useSendFrom();
+  const {data:{accounts}} = useNumbers();
+  const numberName = (id: string) => {
+    const a = accounts.find(n=>n.id===id);
+    return a ? accountName(a) : id === 'default' ? 'Main' : id;
+  };
   const [refresh,setRefresh] = useState(0);
   const [failedOnly,setFailedOnly] = useState(false);
   const box = useRef<HTMLElement>(null);
@@ -60,24 +75,40 @@ export function MessageHistory({ latest }: { latest: number | null }) {
     return () => { stopped = true; clearTimeout(timer); };
   },[open,pages,refresh]);
 
-  async function retry(job: Job) {
-    if (!window.confirm('Retry ' + job.retryable + ' failed messages from the original WhatsApp number?')) return;
-    setRetrying(true);
+  async function act(job: Job, action: 'pause' | 'resume' | 'retry', body?: object) {
+    setBusy(true);
     setError('');
+    let failure = '';
     try {
-      await apiClient.post('/whatsapp/history/' + job.id + '/retry');
-      setDetail(null);
-      setFailedOnly(false);
-      setRefresh(n=>n+1);
-    } catch (e: any) { setError(e.response?.data?.message || 'Could not queue retry.'); }
-    finally { setRetrying(false); }
+      await apiClient.post('/whatsapp/history/' + job.id + '/' + action, body);
+      if (action === 'retry') setFailedOnly(false);
+    } catch (e: any) { failure = e.response?.data?.message || 'Could not ' + action + ' this send.'; }
+    setBusy(false);
+    setActionError(failure);
+    setRefresh(n=>n+1);
+  }
+  async function resume(job: Job) {
+    const picked = await askSender({
+      title: 'Resume ' + nameOf(job), confirmText: 'Resume', current: job.account_id,
+      message: job.sent + ' of ' + job.total + ' sent, ' + job.pending + ' still pending. Keep the same number or change it.',
+      resume: { sent: job.sent, total: job.total, canRestart: job.can_restart }
+    });
+    if (picked) await act(job,'resume',picked);
+  }
+  async function retry(job: Job) {
+    const picked = await askSender({
+      title: 'Retry failed messages', confirmText: 'Retry ' + job.retryable, current: job.account_id,
+      message: 'Only the ' + job.retryable + ' failed messages of ' + nameOf(job) + ' are sent again.'
+    });
+    if (picked) await act(job,'retry',{accountId:picked.accountId});
   }
 
   return <section className="wa-history" ref={box} aria-label="WhatsApp message history">
     <header><strong><History size={18}/> Message history</strong>
-      <button type="button" onClick={()=>setRefresh(n=>n+1)}><RefreshCw size={14}/> Refresh</button>
+      <button type="button" onClick={()=>{setActionError('');setRefresh(n=>n+1);}}><RefreshCw size={14}/> Refresh</button>
     </header>
-    <p>WhatsApp sends one message at a time with a 2–3 second pause. Sent means WhatsApp accepted the message.</p>
+    <p>WhatsApp sends one message at a time with a 2–3 second pause. Sent means WhatsApp accepted the message. Pause a send to stop it or change the number.</p>
+    {actionError && <p role="alert">{actionError}</p>}
     {error && <p role="alert">{error}</p>}
     {!jobs.length && !error && <p>No sends on this page.</p>}
     {jobs.map(job=>{
@@ -85,15 +116,21 @@ export function MessageHistory({ latest }: { latest: number | null }) {
       const current = show && detail?.id === job.id ? detail : null;
       const j = current || job;
       return <div key={j.id} className="wa-job">
+        <div className="wa-line">
         <button type="button" className="wa-summary" aria-expanded={show} onClick={()=>{
           setOpen(show ? null : job.id); setFailedOnly(false);
         }}>
-          <span><b>{j.kind === 'attendance' ? 'Attendance report' : 'WhatsApp message'} #{j.id}</b>
-            <small>{new Date(j.created_at).toLocaleString()} · {j.account_id}</small></span>
+          <span><b>{nameOf(j)}</b>
+            <small>{new Date(j.created_at).toLocaleString()} · {numberName(j.account_id)}</small></span>
           <span aria-live="polite">{j.sent}/{j.total} sent{j.failed > 0 && ' · ' + j.failed + ' failed'}</span>
           <span className="wa-state" data-state={j.status}>{j.status === 'skipped' ? 'With skips' : labels[j.status]}</span>
           <ChevronDown size={16} style={{transform:show?'rotate(180deg)':undefined}}/>
         </button>
+        {['pending','running'].includes(j.status) &&
+          <button type="button" disabled={busy} aria-label={'Pause ' + nameOf(j)} onClick={()=>act(j,'pause')}><Pause size={14}/> Pause</button>}
+        {j.status==='paused' &&
+          <button type="button" className="wa-retry" disabled={busy} aria-label={'Resume or change number of ' + nameOf(j)} onClick={()=>resume(j)}><Play size={14}/> Resume / change number</button>}
+        </div>
         {show && !current && !error && <p>Loading recipients…</p>}
         {current && <div className="wa-detail">
           <progress max={j.total} value={j.sent+j.failed+j.skipped+j.uncertain}/>
@@ -101,7 +138,7 @@ export function MessageHistory({ latest }: { latest: number | null }) {
             <span>{j.pending} pending · {j.sent} sent · {j.failed} failed · {j.skipped} skipped · {j.uncertain} unconfirmed</span>
             {j.failed>0 && <label><input type="checkbox" checked={failedOnly} onChange={e=>setFailedOnly(e.target.checked)}/> Failed only</label>}
             {j.status==='failed' && j.retryable>0 &&
-              <button type="button" className="wa-retry" disabled={retrying} onClick={()=>retry(j)}>Retry failed only ({j.retryable})</button>}
+              <button type="button" className="wa-retry" disabled={busy} onClick={()=>retry(j)}>Retry failed only ({j.retryable})</button>}
           </div>
           {j.received<j.total && <p>{j.received} of {j.total} prepared. Sending starts only after the full upload.</p>}
           {j.failed>j.retryable && <p>Recipients without a valid message or phone need a new send after correction.</p>}
@@ -109,9 +146,9 @@ export function MessageHistory({ latest }: { latest: number | null }) {
             <details key={i.position_no}>
               <summary><span>{i.label} · {i.phone || 'No number'}</span>
                 <span className="wa-state" data-state={i.status}>{labels[i.status]}</span></summary>
-              <small>{i.attempts} attempts</small>
+              <small>{i.attempts} attempts{i.account_id && ' · from ' + numberName(i.account_id)}</small>
               {i.last_error && <p role="alert">{i.last_error}</p>}
-              <p className="wa-text">{i.body}</p>
+              <p className="wa-text">{i.body || (i.phone && !i.last_error ? 'Image only, no text' : '')}</p>
             </details>)}</div>
         </div>}
       </div>;

@@ -3,6 +3,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import {useAuth} from '../context/AuthContext';
 import api from '../services/apiClient';
 import {Account, Directory, Purpose, accountName, defaultWarning, permissions, purposes, selectedAccount, wishResult} from '../services/whatsappAccounts';
+import {useSendFrom} from '../context/SendFromContext';
 import './WhatsAppAccounts.css';
 
 const path = '/whatsapp/accounts';
@@ -64,6 +65,7 @@ export function Sender({numbers,purpose,value,onChange,disabled}:{
 }
 
 function Wishes({numbers,purpose}:{numbers:Numbers;purpose:Purpose}) {
+  const askSender=useSendFrom();
   const [choice,choose]=useState('');
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<{warning:boolean;text:string}>();
@@ -76,10 +78,16 @@ function Wishes({numbers,purpose}:{numbers:Numbers;purpose:Purpose}) {
     const phone=test?window.prompt('Test recipient with country code')?.replace(/[+\s-]/g,''):undefined;
     if(test && !phone) return;
     if(phone && !/^\d{8,15}$/.test(phone)) return setNotice({warning:true,text:'Enter a phone number with country code.'});
-    if(!test && !window.confirm('Send today’s '+purpose+' wishes from '+ accountName(account)+' to all eligible recipients? This sends real WhatsApp messages.')) return;
+    let accountId=account.id;
+    if(!test) {
+      const picked=await askSender({title:'Send '+title+' wishes',preselect:account.id,confirmText:'Send all',
+        message:'Today’s '+purpose+' wishes go to all eligible recipients. This sends real WhatsApp messages.'});
+      if(!picked) return;
+      accountId=picked.accountId || accountId;
+    }
     setBusy(true);setNotice(undefined);
     try {
-      const result=checked(await api.post('/whatsapp/'+purpose+'/trigger',{accountId:account.id,testPhone:phone},{timeout:1800000}));
+      const result=checked(await api.post('/whatsapp/'+purpose+'/trigger',{accountId,testPhone:phone},{timeout:1800000}));
       setNotice(wishResult(result.data));
     } catch(e) { setNotice({warning:true,text:errorText(e)}); }
     finally {setBusy(false);refresh();}

@@ -1,4 +1,7 @@
 import { MessageHistory } from '../../components/MessageHistory';
+import { useSendFrom } from '../../context/SendFromContext';
+import { useAuth } from '../../context/AuthContext';
+import { permissions } from '../../services/whatsappAccounts';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import html2canvas from 'html2canvas';
@@ -222,69 +225,11 @@ const TEMPLATE_VARIABLES = [
   { tag: '{admin_note}', label: 'Admin Note' },
 ];
 
-function renderClientTemplate(
-  template: string,
-  student: StudentDetail | null | undefined,
-  meta: {
-    start_date: string;
-    end_date: string;
-    session_name: string;
-    total_conducted: number;
-    admin_note?: string;
-  }
-): string {
-  const tmpl = template || DEFAULT_PARENT_TEMPLATE;
-  if (!student) {
-    return tmpl
-      .replace(/{student_name}/g, '[Student Name]')
-      .replace(/{room_number}/g, '[Room Number]')
-      .replace(/{student_code}/g, '[Code]')
-      .replace(/{session_name}/g, meta.session_name)
-      .replace(/{start_date}/g, meta.start_date)
-      .replace(/{end_date}/g, meta.end_date)
-      .replace(/{sessions_conducted}/g, String(meta.total_conducted))
-      .replace(/{sessions_attended}/g, '[Attended Count]')
-      .replace(/{total_absences}/g, '[Absences Count]')
-      .replace(/{on_time_count}/g, '[On-Time Count]')
-      .replace(/{late_arrivals}/g, '[Late Count]')
-      .replace(/{attendance_percentage}/g, '[Rate]')
-      .replace(/{performance_rating}/g, '[Performance Rating]')
-      .replace(/{last_attendance_date}/g, '[Last Date & Time]')
-      .replace(/{admin_note}/g, meta.admin_note ? `\n💬 *Admin Remark:* ${meta.admin_note}\n` : '');
-  }
-
-  let perfRating = 'Excellent';
-  const pct = student.attendance_percentage;
-  if (pct < 50) perfRating = 'Needs Immediate Attention';
-  else if (pct < 75) perfRating = 'Average / Improvement Needed';
-  else if (pct < 90) perfRating = 'Good';
-
-  const lastAttended = student.last_attendance_date
-    ? `${student.last_attendance_date} ${student.last_attendance_time || ''}`.trim()
-    : 'No Record';
-
-  const adminNoteText = meta.admin_note ? `\n💬 *Admin Remark:* ${meta.admin_note}\n` : '';
-
-  return tmpl
-    .replace(/{student_name}/g, student.name || '[Student Name]')
-    .replace(/{room_number}/g, String(student.room_number || 'N/A'))
-    .replace(/{student_code}/g, String(student.student_code || ''))
-    .replace(/{session_name}/g, meta.session_name)
-    .replace(/{start_date}/g, meta.start_date)
-    .replace(/{end_date}/g, meta.end_date)
-    .replace(/{sessions_conducted}/g, String(student.sessions_conducted ?? meta.total_conducted))
-    .replace(/{sessions_attended}/g, String(student.sessions_attended ?? 0))
-    .replace(/{total_absences}/g, String(student.total_absences ?? 0))
-    .replace(/{on_time_count}/g, String(student.on_time_count ?? 0))
-    .replace(/{late_arrivals}/g, String(student.late_arrivals ?? 0))
-    .replace(/{attendance_percentage}/g, String(student.attendance_percentage ?? 0))
-    .replace(/{performance_rating}/g, perfRating)
-    .replace(/{last_attendance_date}/g, lastAttended)
-    .replace(/{admin_note}/g, adminNoteText);
-}
-
 export const AttendanceReportsView: React.FC = () => {
   const [latestJob,setLatestJob] = useState<number | null>(null);
+  const askSender = useSendFrom();
+  const { admin } = useAuth();
+  const personalNumber = permissions(admin?.role).personal;
   // Multi-Session Selection State
   const [selectedSessions, setSelectedSessions] = useState<string[]>(['all']);
 
@@ -351,6 +296,9 @@ export const AttendanceReportsView: React.FC = () => {
   const [sendingNotifications, setSendingNotifications] = useState(false);
   const [sendProgress, setSendProgress] = useState<string>('');
   const [attachReportImage, setAttachReportImage] = useState<boolean>(true);
+  // Reports carry only the note and / or the image. WhatsApp allows 1024 characters under a picture.
+  const noteTooLong = attachReportImage && customNote.length > 1024;
+  const nothingToSend = !attachReportImage && !customNote.trim();
   const [isExportingImage, setIsExportingImage] = useState<boolean>(false);
   const [exportingStudent, setExportingStudent] = useState<StudentDetail | null>(null);
 
@@ -1005,7 +953,7 @@ export const AttendanceReportsView: React.FC = () => {
           ...prev,
           [templateKey]: activeTemplateText
         }));
-        setSaveSuccessMessage('Template saved successfully! All student previews have been updated.');
+        setSaveSuccessMessage('Template saved.');
         setIsEditingTemplate(false);
         setTimeout(() => setSaveSuccessMessage(null), 4000);
       } else {
@@ -1129,6 +1077,15 @@ export const AttendanceReportsView: React.FC = () => {
   // Dispatch Notifications (generates personalized per-student PNG images in safe batches)
   const handleSendNotifications = async () => {
     if (selectedStudentIds.length === 0) return;
+    const who = `${selectedStudentIds.length} ${previewRecipient}${selectedStudentIds.length > 1 ? 's' : ''}`;
+    const picked = await askSender({
+      title: 'Send Attendance Reports',
+      message: `Reports go to ${who}, one at a time with a 2–3 second pause. You can pause it in Message history.`,
+      confirmText: `Send to ${who}`,
+      // A leader's reports go from Main unless they pick their own number.
+      current: personalNumber ? 'default' : undefined
+    });
+    if (!picked) return;
     setSendingNotifications(true);
     setSendProgress('');
 
@@ -1170,6 +1127,7 @@ export const AttendanceReportsView: React.FC = () => {
 
         const payload: any = {
           recipient_type: previewRecipient,
+          accountId: picked.accountId,
           student_ids: batchIds,
           bulk_id: baseIdempotencyKey,
           bulk_offset: startIdx,
@@ -1182,7 +1140,7 @@ export const AttendanceReportsView: React.FC = () => {
             ...(cityFilter.trim() ? { city: cityFilter.trim() } : {})
           },
           custom_note: customNote.trim() || undefined,
-          custom_template: activeTemplateText,
+          note_only: true,
           idempotency_key: `${baseIdempotencyKey}_b${batchNumber}`,
           student_images: studentImagesMap
         };
@@ -1595,7 +1553,7 @@ export const AttendanceReportsView: React.FC = () => {
           })()}
 
           {customNote && (
-            <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '10px 14px', borderRadius: '8px', fontSize: '0.825rem', color: '#92400e' }}>
+            <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '10px 14px', borderRadius: '8px', fontSize: '0.825rem', color: '#92400e', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
               <strong>Admin Remark:</strong> {customNote}
             </div>
           )}
@@ -2975,7 +2933,7 @@ export const AttendanceReportsView: React.FC = () => {
                   <div>
                     <div className="template-section-header">
                       <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#334155' }}>
-                        WhatsApp Notification Message Preview:
+                        WhatsApp message:
                       </div>
                       <div className="template-editor-tabs">
                         <button
@@ -2992,7 +2950,7 @@ export const AttendanceReportsView: React.FC = () => {
                           onClick={() => setIsEditingTemplate(true)}
                         >
                           <Edit3 size={13} />
-                          <span>Edit Template</span>
+                          <span>Mobile App Template</span>
                         </button>
                       </div>
                     </div>
@@ -3006,81 +2964,17 @@ export const AttendanceReportsView: React.FC = () => {
 
                     {!isEditingTemplate ? (
                       <>
-                        {/* Student Selector Bar for Live Preview */}
-                        {selectedStudentsList.length > 0 && (
-                          <div className="student-preview-bar">
-                            <div className="student-preview-select-wrap">
-                              <Users size={15} style={{ color: '#4f46e5' }} />
-                              <span style={{ fontSize: '0.785rem', fontWeight: 700, color: '#475569' }}>
-                                Previewing Student:
-                              </span>
-                              <select
-                                className="student-preview-select"
-                                value={previewStudentId || ''}
-                                onChange={(e) => setPreviewStudentId(Number(e.target.value))}
-                              >
-                                {selectedStudentsList.map((stu) => (
-                                  <option key={stu.student_id} value={stu.student_id}>
-                                    {stu.name} — Room {stu.room_number || 'N/A'} ({stu.attendance_percentage}%)
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <button
-                                type="button"
-                                className="student-preview-nav-btn"
-                                onClick={handlePrevStudent}
-                                disabled={selectedStudentsList.length <= 1}
-                                title="Previous student"
-                              >
-                                <ChevronLeft size={13} />
-                                <span>Prev</span>
-                              </button>
-                              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>
-                                {currentPreviewIndex + 1} of {selectedStudentsList.length}
-                              </span>
-                              <button
-                                type="button"
-                                className="student-preview-nav-btn"
-                                onClick={handleNextStudent}
-                                disabled={selectedStudentsList.length <= 1}
-                                title="Next student"
-                              >
-                                <span>Next</span>
-                                <ChevronRight size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-secondary"
-                                style={{ height: '30px', padding: '0 10px', fontSize: '0.75rem' }}
-                                onClick={() => setIsEditingTemplate(true)}
-                                title="Customize this template"
-                              >
-                                <Edit3 size={13} />
-                                <span>Edit Template</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Formatted Live Message Card for Selected Student */}
                         <div className="message-preview-card">
-                          {renderClientTemplate(activeTemplateText, currentPreviewStudent, {
-                            start_date: startDate,
-                            end_date: endDate,
-                            session_name: sessionLabel,
-                            total_conducted: summary?.total_sessions_conducted || 0,
-                            admin_note: customNote
-                          })}
+                          {customNote.trim() || (attachReportImage
+                            ? 'No note written: only the report image is sent.'
+                            : 'Nothing to send. Write a note or attach the report image.')}
                         </div>
                       </>
                     ) : (
                       /* Interactive Template Editor Box */
                       <div className="template-editor-box">
                         <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          Modify the notification template below. Click any dynamic tag to insert it at your cursor. Saving permanently updates the template in the database and reflects immediately across all student previews.
+                          This template is used for reports sent from the mobile app. Reports sent from this page contain only your note and the image. Click any dynamic tag to insert it at your cursor. Saving updates it for everyone.
                         </div>
 
                         <div>
@@ -3178,14 +3072,24 @@ export const AttendanceReportsView: React.FC = () => {
 
                 {/* Optional Custom Note */}
                 <div className="filter-input-group">
-                  <label>Add Optional Admin Remark / Note</label>
-                  <input
-                    type="text"
-                    className="filter-date-input"
-                    placeholder="e.g. Please ensure punctual presence for upcoming examinations."
+                  <label htmlFor="report-note">Message / Note (optional)</label>
+                  <textarea
+                    id="report-note"
+                    className="template-textarea"
+                    style={{ minHeight: '220px', fontFamily: 'inherit', fontSize: '0.95rem' }}
+                    maxLength={attachReportImage ? 1024 : 4000}
+                    aria-describedby="report-note-help"
+                    placeholder={'Write your message here. Press Enter for a new line or paragraph.\n\nLeave empty to send only the report image.'}
                     value={customNote}
                     onChange={(e) => setCustomNote(e.target.value)}
                   />
+                  <span id="report-note-help" style={{ fontSize: '0.75rem', color: noteTooLong || nothingToSend ? '#b91c1c' : '#64748b' }}>
+                    {noteTooLong ? 'Too long to send with an image. Shorten it to 1024 characters. '
+                      : nothingToSend ? 'Write a note or attach the report image. '
+                      : customNote.trim() ? 'Only this text is sent' + (attachReportImage ? ' with the report image. ' : '. ')
+                      : 'Only the report image is sent. '}
+                    {customNote.length}/{attachReportImage ? 1024 : 4000}
+                  </span>
                 </div>
 
                 {/* Preview Selected Students Table */}
@@ -3236,7 +3140,7 @@ export const AttendanceReportsView: React.FC = () => {
                 <button
                   className={previewRecipient === 'parent' ? 'btn-parent-notify' : 'btn-student-notify'}
                   onClick={handleSendNotifications}
-                  disabled={sendingNotifications || selectedStudentIds.length === 0}
+                  disabled={sendingNotifications || selectedStudentIds.length === 0 || noteTooLong || nothingToSend}
                 >
                   {sendingNotifications ? (
                     <>

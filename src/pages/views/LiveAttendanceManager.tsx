@@ -32,6 +32,7 @@ import {
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm, useCustomDialog } from '../../context/ConfirmContext';
+import { useSendFrom } from '../../context/SendFromContext';
 import { HamsCard } from '../../components/HamsCard';
 import { ExpandableReasonTooltip } from '../../components/ExpandableReasonTooltip';
 import { EditSessionModal } from '../../components/EditSessionModal';
@@ -147,6 +148,7 @@ export const LiveAttendanceManager: React.FC<{ sessionKey: string; onSessionDele
 }) => {
   const { admin } = useAuth();
   const confirm = useConfirm();
+  const askSender = useSendFrom();
   const dialog = useCustomDialog();
   const isLeader = (admin?.role || '').toUpperCase() === 'LEADER' || (admin?.role || '').toLowerCase() === 'floor_leader';
   let permissions: any = admin?.session_permissions || {};
@@ -645,19 +647,19 @@ export const LiveAttendanceManager: React.FC<{ sessionKey: string; onSessionDele
     }
 
     const catLabels = enabledCategories.map(c => c.toUpperCase()).join(', ');
-    const isConfirmed = await confirm({
+    const picked = await askSender({
       title: 'Send WhatsApp Session Alerts',
-      message: `Are you sure you want to dispatch WhatsApp status alerts for categories: [${catLabels}] for ${sessionName} on ${attendanceDate}?`,
-      warningNote: 'Messages will be dispatched to students and parents safely with 1-2 second intervals.',
-      confirmText: 'Dispatch WhatsApp Alerts',
-      type: 'primary',
-      icon: 'sparkles' as any
+      message: `Alerts for ${catLabels} in ${sessionName} on ${attendanceDate}, one at a time with a 2–3 second pause. You can pause them in Message History.`,
+      confirmText: 'Send alerts',
+      // A leader's alerts go from Main unless they pick their own number.
+      current: isLeader ? 'default' : undefined
     });
-    if (!isConfirmed) return;
+    if (!picked) return;
 
     setSendingAlerts(true);
     try {
       const res = await apiClient.post(`/attendance/session/${sessionKey}/send-session-alerts`, {
+        accountId: picked.accountId,
         alertsConfig: alertsConfig,
         date: attendanceDate
       });

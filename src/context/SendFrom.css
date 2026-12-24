@@ -1,0 +1,14 @@
+.send-from { max-height:calc(100vh - 2.5rem); overflow-y:auto; color:#1e293b; font-size:14px; outline:none; }
+.send-from p { margin:10px 0 16px; color:#53657e; line-height:1.5; }
+.send-from [role=alert] { color:#ad2424; margin:8px 0; }
+.send-from fieldset { border:none; padding:0; margin:0 0 18px; display:grid; gap:8px; min-width:0; }
+.send-from legend { font-weight:700; padding:0; margin-bottom:8px; }
+.send-from-option { display:flex; align-items:center; gap:12px; padding:11px 14px; border:1px solid #dce3ea; border-radius:11px; cursor:pointer; }
+.send-from-option:has(input:checked) { border-color:#4f46e5; background:#eef2ff; }
+.send-from-option:focus-within { box-shadow:0 0 0 3px rgba(79,70,229,.2); }
+.send-from-option[data-disabled] { opacity:.55; cursor:default; }
+.send-from-option input { width:auto; margin:0; flex:none; }
+.send-from-option b,.send-from-option small { display:block; overflow-wrap:anywhere; }
+.send-from-option small { color:#53657e; font-size:12.5px; margin-top:2px; }
+.send-from .confirm-btn-action { display:inline-flex; align-items:center; gap:7px; }
+.send-from .confirm-btn-action:disabled { opacity:.5; cursor:default; }

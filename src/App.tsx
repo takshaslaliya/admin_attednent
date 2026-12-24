@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ConfirmProvider } from './context/ConfirmContext';
+import { SendFromProvider } from './context/SendFromContext';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminLayout } from './pages/AdminLayout';
 
@@ -50,7 +51,9 @@ export const App: React.FC = () => {
               path="/*"
               element={
                 <ProtectedAdminRoute>
-                  <AdminLayout />
+                  <SendFromProvider>
+                    <AdminLayout />
+                  </SendFromProvider>
                 </ProtectedAdminRoute>
               }
             />

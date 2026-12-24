@@ -16,6 +16,7 @@ import {
   Key,
   KeyRound,
   FileText,
+  History,
   ChevronDown,
   Clock,
   Send,
@@ -104,7 +105,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 
   const isMessages = pathname === '/messages';
   const isTemplates = pathname === '/templates' || pathname === '/whatsapp-templates';
-  const isWhatsAppActive = isMessages || isTemplates;
+  const isWhatsAppHistory = pathname === '/whatsapp-history';
+  const isWhatsAppActive = isMessages || isTemplates || isWhatsAppHistory;
 
   const isForms = pathname === '/forms' || pathname === '/polls';
   const isRecycleBin = pathname === '/recycle-bin' || pathname === '/data-recovery';
@@ -321,6 +323,15 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     <span className="subitem-bullet"></span>
                     <Send size={15} className="subitem-icon" style={{ color: '#25D366' }} />
                     <span>WhatsApp Messaging</span>
+                  </button>
+
+                  <button
+                    className={`nav-subitem-btn ${isWhatsAppHistory ? 'active' : ''}`}
+                    onClick={() => handleNavClick('/whatsapp-history')}
+                  >
+                    <span className="subitem-bullet"></span>
+                    <History size={15} className="subitem-icon" style={{ color: '#0284c7' }} />
+                    <span>WhatsApp Message History</span>
                   </button>
 
                   <button

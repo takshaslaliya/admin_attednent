@@ -10,6 +10,7 @@ import { StudentsManagementView } from './views/StudentsManagementView';
 import { GroupsManagementView } from './views/GroupsManagementView';
 import { LeadersManagementView } from './views/LeadersManagementView';
 import { WhatsAppMessagingView } from './views/WhatsAppMessagingView';
+import { WhatsAppHistoryView } from './views/WhatsAppHistoryView';
 import { LiveAttendanceManager } from './views/LiveAttendanceManager';
 import { CreateSessionView } from './views/CreateSessionView';
 import { SessionsManagementView } from './views/SessionsManagementView';
@@ -91,6 +92,9 @@ export const AdminLayout: React.FC = () => {
     if (p === '/messages') {
       return { title: 'WhatsApp Automation', subtitle: 'Manage sending numbers, daily wishes and broadcasts' };
     }
+    if (p === '/whatsapp-history') {
+      return { title: 'WhatsApp Message History', subtitle: 'Follow, pause and resume your sends, and retry failed messages' };
+    }
     if (p === '/templates' || p === '/whatsapp-templates') {
       return { title: 'WhatsApp Message Templates', subtitle: 'Create & manage reusable message templates with dynamic variables and images' };
     }
@@ -157,6 +161,7 @@ export const AdminLayout: React.FC = () => {
             <Route path="/floor-strings" element={!isLeader ? <FloorStringsView /> : <Navigate to="/" replace />} />
             <Route path="/generate-string" element={!isLeader ? <FloorStringsView /> : <Navigate to="/" replace />} />
             <Route path="/messages" element={<WhatsAppMessagingView />} />
+            <Route path="/whatsapp-history" element={<WhatsAppHistoryView />} />
             <Route path="/templates" element={<WhatsAppTemplatesView />} />
             <Route path="/whatsapp-templates" element={<WhatsAppTemplatesView />} />
             <Route path="/forms" element={<FormsManagementView />} />
