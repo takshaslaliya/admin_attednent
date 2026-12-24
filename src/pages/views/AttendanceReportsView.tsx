@@ -1,4 +1,3 @@
-import { MessageHistory } from '../../components/MessageHistory';
 import { useSendFrom } from '../../context/SendFromContext';
 import { useAuth } from '../../context/AuthContext';
 import { permissions } from '../../services/whatsappAccounts';
@@ -227,7 +226,6 @@ const TEMPLATE_VARIABLES = [
 ];
 
 export const AttendanceReportsView: React.FC = () => {
-  const [latestJob,setLatestJob] = useState<number | null>(null);
   const askSender = useSendFrom();
   const [collecting, setCollecting] = useState('');
   const { admin } = useAuth();
@@ -1094,7 +1092,7 @@ export const AttendanceReportsView: React.FC = () => {
     const who = `${selectedStudentIds.length} ${previewRecipient}${selectedStudentIds.length > 1 ? 's' : ''}`;
     const picked = await askSender({
       title: 'Send Attendance Reports',
-      message: `Reports go to ${who}, one at a time with a 2–3 second pause. You can pause it in Message history.`,
+      message: `Reports go to ${who}, one at a time with a 2–3 second pause. You can pause it in WhatsApp Message History.`,
       confirmText: `Send to ${who}`,
       // A leader's reports go from Main unless they pick their own number.
       current: personalNumber ? 'default' : undefined
@@ -1174,7 +1172,7 @@ export const AttendanceReportsView: React.FC = () => {
 
       if (jobId) {
         setPreviewModalOpen(false);
-        setLatestJob(jobId);
+        alert(`Success: ${totalSelected} report${totalSelected > 1 ? 's' : ''} queued for WhatsApp. To follow or pause the sending, open WhatsApp → WhatsApp Message History.`);
         return;
       }
       setDeliveryResults({
@@ -1993,7 +1991,6 @@ export const AttendanceReportsView: React.FC = () => {
         </section>
       )}
 
-      <MessageHistory latest={latestJob}/>
       {/* 4. Action & Bulk Notification Bar */}
       <section className="action-selection-bar">
         <div className="selection-info">
