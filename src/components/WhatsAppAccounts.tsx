@@ -4,6 +4,7 @@ import {useAuth} from '../context/AuthContext';
 import api from '../services/apiClient';
 import {Account, Directory, Purpose, accountName, defaultWarning, permissions, purposes, selectedAccount, wishResult} from '../services/whatsappAccounts';
 import {useSendFrom} from '../context/SendFromContext';
+import {useCustomDialog} from '../context/ConfirmContext';
 import './WhatsAppAccounts.css';
 
 const path = '/whatsapp/accounts';
@@ -66,6 +67,7 @@ export function Sender({numbers,purpose,value,onChange,disabled}:{
 
 function Wishes({numbers,purpose}:{numbers:Numbers;purpose:Purpose}) {
   const askSender=useSendFrom();
+  const dialog=useCustomDialog();
   const [choice,choose]=useState('');
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<{warning:boolean;text:string}>();
@@ -75,7 +77,7 @@ function Wishes({numbers,purpose}:{numbers:Numbers;purpose:Purpose}) {
   const title=purpose==='birthday'?'Birthday':'Anniversary';
   async function send(test:boolean) {
     if (!account || account.status!=='open' || !ready || busy) return;
-    const phone=test?window.prompt('Test recipient with country code')?.replace(/[+\s-]/g,''):undefined;
+    const phone=test?(await dialog.prompt({title:'Test '+purpose+' wish',message:'Test recipient with country code',placeholder:'e.g. 919876543210',confirmText:'Send test'}))?.replace(/[+\s-]/g,''):undefined;
     if(test && !phone) return;
     if(phone && !/^\d{8,15}$/.test(phone)) return setNotice({warning:true,text:'Enter a phone number with country code.'});
     let accountId=account.id;
@@ -108,6 +110,7 @@ function Wishes({numbers,purpose}:{numbers:Numbers;purpose:Purpose}) {
 
 export function WhatsAppAccounts({numbers}:{numbers:Numbers}) {
   const {data,manage,sharedAdmin,personal,refresh,ready,error}=numbers;
+  const dialog=useCustomDialog();
   const [busy,setBusy]=useState('');
   const [message,setMessage]=useState('');
   const [pair,setPair]=useState<{id:string;code:string}>();
@@ -128,18 +131,21 @@ export function WhatsAppAccounts({numbers}:{numbers:Numbers}) {
     } catch(e) {setMessage(errorText(e));}
     finally {await refresh();setBusy('');}
   }
-  function label(a?:Account) {
-    const text=window.prompt('Number label',a?.label)?.trim();
+  async function label(a?:Account) {
+    const text=(await dialog.prompt({title:a?'Rename number':'Add WhatsApp number',message:'Number label',defaultValue:a?.label,
+      placeholder:'e.g. Office',confirmText:a?'Save':'Add number'}))?.trim();
     if(text && text!==a?.label) act('Saving',()=>a?api.put(path+'/'+encodeURIComponent(a.id),{label:text}):api.post(path,{label:text}));
   }
-  function pairNumber(a:Account){
-    const phone=window.prompt('Phone with country code, e.g. 919876543210')?.replace(/[+\s-]/g,'');
+  async function pairNumber(a:Account){
+    const phone=(await dialog.prompt({title:'Pair by phone',message:'Phone with country code',placeholder:'e.g. 919876543210',confirmText:'Get code'}))?.replace(/[+\s-]/g,'');
     if(!phone) return;
     if(!/^\d{8,15}$/.test(phone)) return setMessage('Enter digits including the country code.');
     act('Requesting pairing code',()=>api.post('/whatsapp/pair',{accountId:a.id,phone},{timeout:45000}),a.id);
   }
-  function unlink(a:Account,remove:boolean) {
-    if(!window.confirm((remove?'Remove ':'Disconnect ')+accountName(a)+'?'+(personal?'':defaultWarning(data,a,remove)))) return;
+  async function unlink(a:Account,remove:boolean) {
+    const word=remove?'Remove':'Disconnect';
+    if(!await dialog.confirm({title:word+' number',type:'warning',confirmText:word,
+      message:word+' '+accountName(a)+'?'+(personal?'':defaultWarning(data,a,remove))})) return;
     act('Updating',()=>remove?api.delete(path+'/'+encodeURIComponent(a.id)):api.post('/whatsapp/disconnect',{accountId:a.id}));
   }
   return <div className="wa-panel" id="wa-numbers">

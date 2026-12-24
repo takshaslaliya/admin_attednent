@@ -29,6 +29,7 @@ import {
   Radio
 } from 'lucide-react';
 import apiClient from '../../services/apiClient';
+import { useConfirm } from '../../context/ConfirmContext';
 import './OneDayAttendanceView.css';
 
 interface OneDaySession {
@@ -86,6 +87,7 @@ interface SessionReportData {
 
 export const OneDayAttendanceView: React.FC = () => {
   // Session list state
+  const confirm = useConfirm();
   const [sessions, setSessions] = useState<OneDaySession[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -225,7 +227,11 @@ export const OneDayAttendanceView: React.FC = () => {
       ? `Close this session? Students will no longer be able to mark attendance.`
       : `Reactivate this session?`;
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await confirm({
+      title: sess.status === 'active' ? 'Close Session' : 'Reactivate Session',
+      message: confirmMsg,
+      confirmText: sess.status === 'active' ? 'Yes, Close' : 'Yes, Reactivate'
+    }))) return;
 
     try {
       const res = await apiClient.patch(`/one-day-attendance/sessions/${sess.id}/status`, { status: nextStatus });
@@ -239,7 +245,7 @@ export const OneDayAttendanceView: React.FC = () => {
 
   // Delete session
   const handleDeleteSession = async (sess: OneDaySession) => {
-    if (!window.confirm(`Are you sure you want to delete session "${sess.title}"? All associated attendance records will be removed.`)) {
+    if (!(await confirm(`Are you sure you want to delete session "${sess.title}"? All associated attendance records will be removed.`))) {
       return;
     }
 

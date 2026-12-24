@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../../services/apiClient';
-import { useConfirm } from '../../context/ConfirmContext';
+import { useCustomDialog } from '../../context/ConfirmContext';
 import { HamsCard } from '../../components/HamsCard';
 
 export interface WhatsAppTemplate {
@@ -92,7 +92,7 @@ const DEFAULT_CATEGORIES = [
 
 export const WhatsAppTemplatesView: React.FC = () => {
   const navigate = useNavigate();
-  const confirm = useConfirm();
+  const { confirm, prompt } = useCustomDialog();
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -735,8 +735,13 @@ export const WhatsAppTemplatesView: React.FC = () => {
 
           {/* Quick Add Category Button on Filter Bar */}
           <button
-            onClick={() => {
-              const name = window.prompt('Enter new template category name (e.g. Exam Notice, Fee Reminder, Holiday Alert):');
+            onClick={async () => {
+              const name = await prompt({
+                title: 'New Category',
+                message: 'Enter new template category name',
+                placeholder: 'e.g. Exam Notice, Fee Reminder, Holiday Alert',
+                confirmText: 'Create'
+              });
               if (name && name.trim()) {
                 handleCreateCategory(name.trim());
               }

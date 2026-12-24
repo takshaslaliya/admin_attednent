@@ -4,11 +4,12 @@ import { createServer } from 'vite';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-let server, logic, panel;
+let server, logic, panel, dialogs;
 before(async () => {
   server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}});
   logic = await server.ssrLoadModule('/src/services/whatsappAccounts.ts');
   panel = await server.ssrLoadModule('/src/components/WhatsAppAccounts.tsx');
+  dialogs = await server.ssrLoadModule('/src/context/ConfirmContext.tsx');
 });
 after(async () => server?.close());
 
@@ -17,7 +18,7 @@ const other = { id:'wa1', label:'Office', status:'disconnected' };
 const directory = { accounts:[main,other], defaults:{birthday:null,anniversary:'wa1'} };
 function render(role,data=directory) {
   const numbers = {...logic.permissions(role),data,ready:true,refresh:()=>{}};
-  return renderToStaticMarkup(createElement(panel.WhatsAppAccounts,{numbers}));
+  return renderToStaticMarkup(createElement(dialogs.ConfirmProvider,null,createElement(panel.WhatsAppAccounts,{numbers})));
 }
 test('daily status and manual choice use the correct number',()=>{
   assert.equal(logic.selectedAccount(directory,false,'birthday'),main);

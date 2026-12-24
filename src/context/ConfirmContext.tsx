@@ -310,7 +310,7 @@ export const ConfirmProvider: React.FC<{ children: ReactNode }> = ({ children })
                 type="button" 
                 className={`confirm-btn-action ${options.type || 'primary'}`} 
                 onClick={handleConfirm}
-                autoFocus
+                autoFocus={options.mode !== 'prompt'}
               >
                 {options.confirmText || (options.mode === 'alert' ? 'OK' : 'Confirm')}
               </button>

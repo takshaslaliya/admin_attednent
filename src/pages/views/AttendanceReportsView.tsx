@@ -294,11 +294,12 @@ export const AttendanceReportsView: React.FC = () => {
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [previewRecipient, setPreviewRecipient] = useState<'parent' | 'student'>('parent');
   const [activePreviewTab, setActivePreviewTab] = useState<'report_card' | 'message_text'>('report_card');
-  const [customNote, setCustomNote] = useState('');
+  const [customNote, setCustomNote] = useState(''); // WhatsApp message, outside the image
+  const [imageNote, setImageNote] = useState(''); // printed inside the report card image
   const [sendingNotifications, setSendingNotifications] = useState(false);
   const [sendProgress, setSendProgress] = useState<string>('');
   const [attachReportImage, setAttachReportImage] = useState<boolean>(true);
-  // Reports carry only the note and / or the image. WhatsApp allows 1024 characters under a picture.
+  // Reports carry only the message and / or the image. WhatsApp allows 1024 characters under a picture.
   const noteTooLong = attachReportImage && customNote.length > 1024;
   const nothingToSend = !attachReportImage && !customNote.trim();
   const [isExportingImage, setIsExportingImage] = useState<boolean>(false);
@@ -1565,9 +1566,9 @@ export const AttendanceReportsView: React.FC = () => {
             );
           })()}
 
-          {customNote && (
+          {imageNote.trim() && (
             <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '10px 14px', borderRadius: '8px', fontSize: '0.825rem', color: '#92400e', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              <strong>Admin Remark:</strong> {customNote}
+              <strong>Admin Remark:</strong> {imageNote.trim()}
             </div>
           )}
 
@@ -2985,15 +2986,15 @@ export const AttendanceReportsView: React.FC = () => {
                       <>
                         <div className="message-preview-card">
                           {customNote.trim() || (attachReportImage
-                            ? 'No note written: only the report image is sent.'
-                            : 'Nothing to send. Write a note or attach the report image.')}
+                            ? 'No message written: only the report image is sent.'
+                            : 'Nothing to send. Write a message or attach the report image.')}
                         </div>
                       </>
                     ) : (
                       /* Interactive Template Editor Box */
                       <div className="template-editor-box">
                         <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          This template is used for reports sent from the mobile app. Reports sent from this page contain only your note and the image. Click any dynamic tag to insert it at your cursor. Saving updates it for everyone.
+                          This template is used for reports sent from the mobile app. Reports sent from this page contain only your message and the image. Click any dynamic tag to insert it at your cursor. Saving updates it for everyone.
                         </div>
 
                         <div>
@@ -3089,9 +3090,30 @@ export const AttendanceReportsView: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Optional Custom Note */}
+                {/* Text printed inside the report card image */}
                 <div className="filter-input-group">
-                  <label htmlFor="report-note">Message / Note (optional)</label>
+                  <label htmlFor="report-image-note">Text inside the image (optional)</label>
+                  <textarea
+                    id="report-image-note"
+                    className="template-textarea"
+                    style={{ minHeight: '120px', fontFamily: 'inherit', fontSize: '0.95rem' }}
+                    maxLength={1000}
+                    disabled={!attachReportImage}
+                    aria-describedby="report-image-note-help"
+                    placeholder="This text is printed on the report card image, as Admin Remark."
+                    value={imageNote}
+                    onChange={(e) => setImageNote(e.target.value)}
+                  />
+                  <span id="report-image-note-help" style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                    {attachReportImage
+                      ? `Shown only inside the image, not in the WhatsApp message. ${imageNote.length}/1000`
+                      : 'Not used: the report image is not attached.'}
+                  </span>
+                </div>
+
+                {/* WhatsApp message, outside the image */}
+                <div className="filter-input-group">
+                  <label htmlFor="report-note">WhatsApp message outside the image (optional)</label>
                   <textarea
                     id="report-note"
                     className="template-textarea"
@@ -3104,9 +3126,9 @@ export const AttendanceReportsView: React.FC = () => {
                   />
                   <span id="report-note-help" style={{ fontSize: '0.75rem', color: noteTooLong || nothingToSend ? '#b91c1c' : '#64748b' }}>
                     {noteTooLong ? 'Too long to send with an image. Shorten it to 1024 characters. '
-                      : nothingToSend ? 'Write a note or attach the report image. '
-                      : customNote.trim() ? 'Only this text is sent' + (attachReportImage ? ' with the report image. ' : '. ')
-                      : 'Only the report image is sent. '}
+                      : nothingToSend ? 'Write a message or attach the report image. '
+                      : customNote.trim() ? attachReportImage ? 'Sent as the message under the image, not printed inside it. ' : 'Only this text is sent. '
+                      : 'No message: only the report image is sent. '}
                     {customNote.length}/{attachReportImage ? 1024 : 4000}
                   </span>
                 </div>
