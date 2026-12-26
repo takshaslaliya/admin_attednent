@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, History, Pause, Play, RefreshCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ResendReports } from '../services/resendReports';
 import { useSendFrom } from '../context/SendFromContext';
 import { accountName } from '../services/whatsappAccounts';
 import { useNumbers } from './WhatsAppAccounts';
@@ -15,6 +17,18 @@ interface Job {
 interface Item {
   position_no: number; label: string; phone: string; body: string; status: string;
   attempts: number; last_error?: string; account_id?: string | null;
+  can_retry?: boolean;
+  report?: { student_id: number; recipient: string; session_type: string; start_date: string; end_date: string } | null;
+}
+/** Failed reports that never got a picture or text: they have to be made again. Grouped by who gets them. */
+function reportsToRemake(job: Job, items: Item[]): ResendReports[] {
+  const known = items.find(i=>i.report)?.report;
+  if (job.kind !== 'attendance' || !known) return [];
+  return (['parent','student'] as const).map(recipient => ({
+    recipient, session_type: known.session_type, start_date: known.start_date, end_date: known.end_date,
+    students: items.filter(i=>i.status==='failed' && i.phone && i.can_retry === false && i.label.endsWith(' · ' + recipient))
+      .map(i=>({ id: i.report?.student_id, name: i.label.slice(0,-(' · ' + recipient).length), phone: i.phone }))
+  })).filter(g=>g.students.length);
 }
 const labels: Record<string,string> = {
   pending:'Pending', preparing:'Preparing', running:'Running', paused:'Paused', completed:'Completed',
@@ -35,6 +49,7 @@ export function MessageHistory({ latest }: { latest: number | null }) {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const [actionError,setActionError] = useState('');
+  const navigate = useNavigate();
   const askSender = useSendFrom();
   const {data:{accounts}} = useNumbers();
   const numberName = (id: string) => {
@@ -97,7 +112,7 @@ export function MessageHistory({ latest }: { latest: number | null }) {
   }
   async function retry(job: Job) {
     const picked = await askSender({
-      title: 'Retry failed messages', confirmText: 'Retry ' + job.retryable, current: job.account_id,
+      title: 'Send failed messages again', confirmText: 'Send again to ' + job.retryable, current: job.account_id,
       message: 'Only the ' + job.retryable + ' failed messages of ' + nameOf(job) + ' are sent again.'
     });
     if (picked) await act(job,'retry',{accountId:picked.accountId});
@@ -115,6 +130,8 @@ export function MessageHistory({ latest }: { latest: number | null }) {
       const show = open === job.id;
       const current = show && detail?.id === job.id ? detail : null;
       const j = current || job;
+      const remake = current && j.received===j.total ? reportsToRemake(j,current.items) : [];
+      const remakeCount = remake.reduce((n,g)=>n+g.students.length,0);
       return <div key={j.id} className="wa-job">
         <div className="wa-line">
         <button type="button" className="wa-summary" aria-expanded={show} onClick={()=>{
@@ -138,10 +155,14 @@ export function MessageHistory({ latest }: { latest: number | null }) {
             <span>{j.pending} pending · {j.sent} sent · {j.failed} failed · {j.skipped} skipped · {j.uncertain} unconfirmed</span>
             {j.failed>0 && <label><input type="checkbox" checked={failedOnly} onChange={e=>setFailedOnly(e.target.checked)}/> Failed only</label>}
             {j.status==='failed' && j.retryable>0 &&
-              <button type="button" className="wa-retry" disabled={busy} onClick={()=>retry(j)}>Retry failed only ({j.retryable})</button>}
+              <button type="button" className="wa-retry" disabled={busy} onClick={()=>retry(j)}><RefreshCw size={14}/> Send again ({j.retryable})</button>}
+            {j.status==='failed' && remake.map(g=>
+              <button key={g.recipient} type="button" className="wa-retry" disabled={busy}
+                onClick={()=>navigate('/attendance-reports',{state:{resend:g}})}><RefreshCw size={14}/> Send again to {g.students.length} {g.recipient}{g.students.length>1 && 's'}</button>)}
           </div>
           {j.received<j.total && <p>{j.received} of {j.total} prepared. Sending starts only after the full upload.</p>}
-          {j.failed>j.retryable && <p>Recipients without a valid message or phone need a new send after correction.</p>}
+          {remakeCount>0 && <p>{remakeCount} {remakeCount>1 ? 'reports have' : 'report has'} no image. Send again opens Attendance Reports with {remakeCount>1 ? 'these students' : 'this student'} selected, so you can check and send.</p>}
+          {j.failed>j.retryable+remakeCount && <p>Recipients without a valid message or phone need a new send after correction.</p>}
           <div className="wa-items">{current.items.filter(i=>!failedOnly || i.status==='failed').map(i=>
             <details key={i.position_no}>
               <summary><span>{i.label} · {i.phone || 'No number'}</span>

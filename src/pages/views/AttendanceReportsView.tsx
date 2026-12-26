@@ -1,4 +1,6 @@
 import { useSendFrom } from '../../context/SendFromContext';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { matchResend, ResendReports } from '../../services/resendReports';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { FOR_ALL, hasOwnNote, noteFor, useReportNotes } from '../../services/useReportNotes';
@@ -237,21 +239,25 @@ const TEMPLATE_VARIABLES = [
 
 export const AttendanceReportsView: React.FC = () => {
   const askSender = useSendFrom();
+  // Opened by "Send again" in Message history: that report's dates and sessions, with its failed students.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [resend, setResend] = useState<ResendReports | null>(location.state?.resend || null);
   const confirm = useConfirm();
   const [collecting, setCollecting] = useState('');
   const { admin } = useAuth();
   const personalNumber = permissions(admin?.role).personal;
   // Multi-Session Selection State
-  const [selectedSessions, setSelectedSessions] = useState<string[]>(['all']);
+  const [selectedSessions, setSelectedSessions] = useState<string[]>(resend ? resend.session_type.split(',') : ['all']);
 
   // Date Filter Modes & Dates
-  const [filterMode, setFilterMode] = useState<'preset' | 'month' | 'custom'>('preset');
+  const [filterMode, setFilterMode] = useState<'preset' | 'month' | 'custom'>(resend ? 'custom' : 'preset');
   const [selectedPreset, setSelectedPreset] = useState('30days');
   const [selectedMonth, setSelectedMonth] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [startDate, setStartDate] = useState(resend?.start_date || '');
+  const [endDate, setEndDate] = useState(resend?.end_date || '');
   const [floorFilter, setFloorFilter] = useState('all');
-  const [studentTypeFilter, setStudentTypeFilter] = useState<'regular' | 'alumni' | 'both'>('regular');
+  const [studentTypeFilter, setStudentTypeFilter] = useState<'regular' | 'alumni' | 'both'>(resend ? 'both' : 'regular');
   const [yearFilter, setYearFilter] = useState('all'); // year of study: '1', '2', ... or 'none'
   const [availableYears, setAvailableYears] = useState<string[]>([]);
   const [cityFilter, setCityFilter] = useState('');
@@ -303,7 +309,9 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Modals & Preview Configuration
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [previewRecipient, setPreviewRecipient] = useState<Recipient>('parent');
+  const [sendTo, setSendTo] = useState({ parent: true, student: false });
+  const noRecipient = !sendTo.parent && !sendTo.student;
+  const previewRecipient: Recipient = sendTo.parent && sendTo.student ? 'both' : sendTo.student ? 'student' : 'parent';
   const [activePreviewTab, setActivePreviewTab] = useState<'report_card' | 'message_text'>('report_card');
   // Texts for the image and the WhatsApp message: one for all students, or a student's own.
   const reportNotes = useReportNotes(previewModalOpen, `${admin?.role || ''}:${admin?.id || ''}`);
@@ -452,7 +460,7 @@ export const AttendanceReportsView: React.FC = () => {
   useEffect(() => {
     fetchSessionConfig();
     fetchTemplates();
-    applyPresetRange('30days');
+    if (!resend) applyPresetRange('30days');
   }, []);
 
   // Fetch templates from database
@@ -648,8 +656,38 @@ export const AttendanceReportsView: React.FC = () => {
       }
     }
   };
-  // Leaving the page stops waiting for a long report.
-  useEffect(() => () => { latestRequestIdRef.current++; }, []);
+  // Leaving the page stops waiting for a long report, and stops a send that is still being prepared.
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => { onPage.current = false; latestRequestIdRef.current++; };
+  }, []);
+
+  // The report for "Send again" is ready: select its students and open the send window.
+  useEffect(() => {
+    if (!resend || !reportReady) return;
+    const ids = matchResend(resend, students);
+    setResend(null);
+    navigate(location.pathname, { replace: true, state: null });
+    setSelectedStudentIds(ids);
+    if (ids.length) {
+      setSendTo({ parent: resend.recipient === 'parent', student: resend.recipient === 'student' });
+      setPreviewStudentId(ids[0]);
+      setNoteScope(ids.length === 1 ? 'one' : 'all');
+      setPreviewModalOpen(true);
+    }
+    const missing = resend.students.length - ids.length;
+    if (missing > 0) alert(`${missing} of ${resend.students.length} students could not be found in this report. Please select them yourself.`);
+  }, [resend, reportReady, students]);
+
+  // Closing the tab now would stop the send.
+  useEffect(() => {
+    if (!sendingNotifications) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [sendingNotifications]);
+  const closePreview = () => { if (!sendingNotifications) setPreviewModalOpen(false); };
 
   // Auto-generate report whenever filters change in preset or month mode
   useEffect(() => {
@@ -925,8 +963,8 @@ export const AttendanceReportsView: React.FC = () => {
   };
 
   // Open Preview Modal
-  const handleOpenPreview = (recipient: Recipient) => {
-    setPreviewRecipient(recipient);
+  const handleOpenPreview = (recipient: 'parent' | 'student') => {
+    setSendTo({ parent: recipient === 'parent', student: recipient === 'student' });
     setIsEditingTemplate(false);
     setSaveSuccessMessage(null);
     setActivePreviewTab('report_card');
@@ -944,7 +982,7 @@ export const AttendanceReportsView: React.FC = () => {
     setSelectedStudentIds([stu.student_id]);
     setPreviewStudentId(stu.student_id);
     setActivePreviewTab('report_card');
-    setPreviewRecipient('parent');
+    setSendTo({ parent: true, student: false });
     setNoteScope('one');
     setPreviewModalOpen(true);
   };
@@ -1028,10 +1066,16 @@ export const AttendanceReportsView: React.FC = () => {
   };
 
   // Render & capture personalized report card PNG for a specific student via offscreen exporter
-  const captureStudentSpecificImage = async (stu: StudentDetail): Promise<string | null> => {
-    setExportingStudent(stu);
-    await waitForDomPaint();
-    return await captureReportCardImage(exportCardRef.current, 1.75);
+  // Never returns without an image: a report sent without it would be empty.
+  const captureStudentSpecificImage = async (stu: StudentDetail): Promise<string> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      setExportingStudent(stu);
+      await waitForDomPaint();
+      if (!onPage.current) throw new Error('You left the page before all reports were ready, so nothing was sent. Please send again and stay on the page until it says the reports are queued.');
+      const image = exportCardRef.current && await captureReportCardImage(exportCardRef.current, 1.75);
+      if (image?.startsWith('data:image/')) return image;
+    }
+    throw new Error(`The report image for ${stu.name} could not be made, so nothing was sent. Please try again.`);
   };
 
   // Download visual report card image as PNG file
@@ -1145,12 +1189,9 @@ export const AttendanceReportsView: React.FC = () => {
           for (let j = 0; j < batchIds.length; j++) {
             const sid = batchIds[j];
             const stuObj = students.find((s) => s.student_id === sid);
-            if (!stuObj) continue;
+            if (!stuObj) throw new Error('The report changed while it was being prepared, so nothing was sent. Please try again.');
             setSendProgress(`Rendering report image ${startIdx + j + 1}/${totalSelected}...`);
-            const imgData = await captureStudentSpecificImage(stuObj);
-            if (imgData) {
-              studentImagesMap[sid] = imgData;
-            }
+            studentImagesMap[sid] = await captureStudentSpecificImage(stuObj);
           }
         }
 
@@ -2729,7 +2770,7 @@ export const AttendanceReportsView: React.FC = () => {
       {/* 7. Dedicated View Report & Pre-Send Preview Modal (Report Card & Image & Template) */}
       {previewModalOpen &&
         createPortal(
-          <div className="modal-overlay" onClick={() => setPreviewModalOpen(false)}>
+          <div className="modal-overlay" onClick={closePreview}>
             <div className="modal-content" style={{ maxWidth: '1000px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -2741,44 +2782,35 @@ export const AttendanceReportsView: React.FC = () => {
                     </span>
                   </div>
                 </div>
-                <button className="modal-close-btn" onClick={() => setPreviewModalOpen(false)}>
+                <button className="modal-close-btn" onClick={closePreview} disabled={sendingNotifications}>
                   <X size={20} />
                 </button>
               </div>
 
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* Target Recipient Selector */}
-                <div style={{ display: 'flex', gap: '16px', background: '#f8fafc', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
+                {/* Target recipients: one or both */}
+                <div role="group" aria-label="Send to" style={{ display: 'flex', gap: '16px', background: '#f8fafc', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
                     <input
-                      type="radio"
-                      name="recipient"
-                      value="parent"
-                      checked={previewRecipient === 'parent'}
-                      onChange={() => setPreviewRecipient('parent')}
+                      type="checkbox"
+                      checked={sendTo.parent}
+                      onChange={(e) => setSendTo((prev) => ({ ...prev, parent: e.target.checked }))}
                     />
                     <span>👨‍👩‍👧 Send to Parent (Dispatches to Parent / Father Phone)</span>
                   </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
                     <input
-                      type="radio"
-                      name="recipient"
-                      value="student"
-                      checked={previewRecipient === 'student'}
-                      onChange={() => setPreviewRecipient('student')}
+                      type="checkbox"
+                      checked={sendTo.student}
+                      onChange={(e) => setSendTo((prev) => ({ ...prev, student: e.target.checked }))}
                     />
                     <span>📱 Send to Student (Dispatches to Student Mobile & Push)</span>
                   </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
-                    <input
-                      type="radio"
-                      name="recipient"
-                      value="both"
-                      checked={previewRecipient === 'both'}
-                      onChange={() => setPreviewRecipient('both')}
-                    />
-                    <span>👨‍👩‍👧📱 Send to Both (Parent and Student)</span>
-                  </label>
+                  {noRecipient && (
+                    <span role="alert" style={{ color: '#b91c1c', fontWeight: 600, fontSize: '0.8rem', width: '100%' }}>
+                      Select parent, student or both.
+                    </span>
+                  )}
                 </div>
 
                 {/* Scope Summary Pills */}
@@ -3237,13 +3269,14 @@ export const AttendanceReportsView: React.FC = () => {
               </div>
 
               <div className="modal-footer">
-                <button className="btn-secondary" onClick={() => setPreviewModalOpen(false)}>
+                {sendingNotifications && <span role="status" style={{ marginRight: 'auto', fontSize: '0.8rem', fontWeight: 600, color: '#b45309' }}>Stay on this page until the reports are queued.</span>}
+                <button className="btn-secondary" onClick={closePreview} disabled={sendingNotifications}>
                   Cancel
                 </button>
                 <button
                   className={previewRecipient === 'student' ? 'btn-student-notify' : 'btn-parent-notify'}
                   onClick={handleSendNotifications}
-                  disabled={sendingNotifications || selectedStudentIds.length === 0 || !notesReady || tooLongCount > 0 || emptyCount > 0}
+                  disabled={sendingNotifications || selectedStudentIds.length === 0 || noRecipient || !notesReady || tooLongCount > 0 || emptyCount > 0}
                 >
                   {sendingNotifications ? (
                     <>
@@ -3253,7 +3286,7 @@ export const AttendanceReportsView: React.FC = () => {
                   ) : (
                     <>
                       <Send size={16} />
-                      <span>Confirm & Send to {previewRecipient === 'both' ? `${selectedStudentIds.length} Parents & ${selectedStudentIds.length} Students` : `${selectedStudentIds.length} ${previewRecipient === 'parent' ? 'Parents' : 'Students'}`}</span>
+                      <span>{noRecipient ? 'Select who to send to' : <>Confirm & Send to {previewRecipient === 'both' ? `${selectedStudentIds.length} Parents & ${selectedStudentIds.length} Students` : `${selectedStudentIds.length} ${previewRecipient === 'parent' ? 'Parents' : 'Students'}`}</>}</span>
                     </>
                   )}
                 </button>
