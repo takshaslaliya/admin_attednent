@@ -1,5 +1,7 @@
 import { useSendFrom } from '../../context/SendFromContext';
 import { useAuth } from '../../context/AuthContext';
+import { useConfirm } from '../../context/ConfirmContext';
+import { FOR_ALL, hasOwnNote, noteFor, useReportNotes } from '../../services/useReportNotes';
 import { permissions } from '../../services/whatsappAccounts';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -77,6 +79,8 @@ export interface MonthBreakdownItem {
   overall_attended: number;
   overall_percentage: number;
 }
+
+type Recipient = 'parent' | 'student' | 'both';
 
 interface RecipientTag { id: number; name: string }
 
@@ -231,6 +235,7 @@ const TEMPLATE_VARIABLES = [
 
 export const AttendanceReportsView: React.FC = () => {
   const askSender = useSendFrom();
+  const confirm = useConfirm();
   const [collecting, setCollecting] = useState('');
   const { admin } = useAuth();
   const personalNumber = permissions(admin?.role).personal;
@@ -294,16 +299,15 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Modals & Preview Configuration
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [previewRecipient, setPreviewRecipient] = useState<'parent' | 'student'>('parent');
+  const [previewRecipient, setPreviewRecipient] = useState<Recipient>('parent');
   const [activePreviewTab, setActivePreviewTab] = useState<'report_card' | 'message_text'>('report_card');
-  const [customNote, setCustomNote] = useState(''); // WhatsApp message, outside the image
-  const [imageNote, setImageNote] = useState(''); // printed inside the report card image
+  // Texts for the image and the WhatsApp message: one for all students, or a student's own.
+  const reportNotes = useReportNotes(previewModalOpen, `${admin?.role || ''}:${admin?.id || ''}`);
+  const [noteScope, setNoteScope] = useState<'all' | 'one'>('all');
+  const noteBoxesRef = useRef<HTMLDivElement>(null);
   const [sendingNotifications, setSendingNotifications] = useState(false);
   const [sendProgress, setSendProgress] = useState<string>('');
   const [attachReportImage, setAttachReportImage] = useState<boolean>(true);
-  // Reports carry only the message and / or the image. WhatsApp allows 1024 characters under a picture.
-  const noteTooLong = attachReportImage && customNote.length > 1024;
-  const nothingToSend = !attachReportImage && !customNote.trim();
   const [isExportingImage, setIsExportingImage] = useState<boolean>(false);
   const [exportingStudent, setExportingStudent] = useState<StudentDetail | null>(null);
 
@@ -465,8 +469,8 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Sync active template when preview recipient or saved templates change
   useEffect(() => {
-    const key = previewRecipient === 'parent' ? 'parent_report' : 'student_report';
-    setActiveTemplateText(templates[key] || (previewRecipient === 'parent' ? DEFAULT_PARENT_TEMPLATE : DEFAULT_STUDENT_TEMPLATE));
+    const key = previewRecipient === 'student' ? 'student_report' : 'parent_report';
+    setActiveTemplateText(templates[key] || (previewRecipient === 'student' ? DEFAULT_STUDENT_TEMPLATE : DEFAULT_PARENT_TEMPLATE));
   }, [previewRecipient, templates]);
 
   const formatLocalYMD = (d: Date) => {
@@ -914,7 +918,7 @@ export const AttendanceReportsView: React.FC = () => {
   };
 
   // Open Preview Modal
-  const handleOpenPreview = (recipient: 'parent' | 'student') => {
+  const handleOpenPreview = (recipient: Recipient) => {
     setPreviewRecipient(recipient);
     setIsEditingTemplate(false);
     setSaveSuccessMessage(null);
@@ -924,6 +928,7 @@ export const AttendanceReportsView: React.FC = () => {
     if (selectedStudentIds.length > 0) {
       setPreviewStudentId(selectedStudentIds[0]);
     }
+    setNoteScope(selectedStudentIds.length === 1 ? 'one' : 'all');
     setPreviewModalOpen(true);
   };
 
@@ -933,6 +938,7 @@ export const AttendanceReportsView: React.FC = () => {
     setPreviewStudentId(stu.student_id);
     setActivePreviewTab('report_card');
     setPreviewRecipient('parent');
+    setNoteScope('one');
     setPreviewModalOpen(true);
   };
 
@@ -958,7 +964,7 @@ export const AttendanceReportsView: React.FC = () => {
   const handleSaveTemplate = async () => {
     setIsSavingTemplate(true);
     setSaveSuccessMessage(null);
-    const templateKey = previewRecipient === 'parent' ? 'parent_report' : 'student_report';
+    const templateKey = previewRecipient === 'student' ? 'student_report' : 'parent_report';
     try {
       const res = await apiClient.post('/attendance/reports/templates', {
         template_key: templateKey,
@@ -985,7 +991,7 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Reset template back to standard default
   const handleResetTemplate = () => {
-    const defaultText = previewRecipient === 'parent' ? DEFAULT_PARENT_TEMPLATE : DEFAULT_STUDENT_TEMPLATE;
+    const defaultText = previewRecipient === 'student' ? DEFAULT_STUDENT_TEMPLATE : DEFAULT_PARENT_TEMPLATE;
     setActiveTemplateText(defaultText);
   };
 
@@ -1093,7 +1099,11 @@ export const AttendanceReportsView: React.FC = () => {
   // Dispatch Notifications (generates personalized per-student PNG images in safe batches)
   const handleSendNotifications = async () => {
     if (selectedStudentIds.length === 0) return;
-    const who = `${selectedStudentIds.length} ${previewRecipient}${selectedStudentIds.length > 1 ? 's' : ''}`;
+    const plural = selectedStudentIds.length > 1 ? 's' : '';
+    const who = previewRecipient === 'both'
+      ? `${selectedStudentIds.length} parent${plural} and ${selectedStudentIds.length} student${plural}`
+      : `${selectedStudentIds.length} ${previewRecipient}${plural}`;
+    void reportNotes.save();
     const picked = await askSender({
       title: 'Send Attendance Reports',
       message: `Reports go to ${who}, one at a time with a 2–3 second pause. You can pause it in WhatsApp Message History.`,
@@ -1111,6 +1121,8 @@ export const AttendanceReportsView: React.FC = () => {
       const baseIdempotencyKey = crypto.randomUUID();
       const BATCH_SIZE = attachReportImage ? 8 : 25;
       const totalSelected = selectedStudentIds.length;
+      // The queue counts messages: two for each student when both get one.
+      const perStudent = previewRecipient === 'both' ? 2 : 1;
       const combinedResults: any[] = [];
       let totalSent = 0;
       let totalFailed = 0;
@@ -1146,8 +1158,8 @@ export const AttendanceReportsView: React.FC = () => {
           accountId: picked.accountId,
           student_ids: batchIds,
           bulk_id: baseIdempotencyKey,
-          bulk_offset: startIdx,
-          bulk_total: totalSelected,
+          bulk_offset: startIdx * perStudent,
+          bulk_total: totalSelected * perStudent,
           report_params: {
             session_type: sessionType,
             start_date: startDate,
@@ -1155,7 +1167,7 @@ export const AttendanceReportsView: React.FC = () => {
             student_type: studentTypeFilter,
             ...(cityFilter.trim() ? { city: cityFilter.trim() } : {})
           },
-          custom_note: customNote.trim() || undefined,
+          student_notes: Object.fromEntries(batchIds.map((id) => [id, noteFor(reportNotes.notes, id).message.trim()])),
           note_only: true,
           idempotency_key: `${baseIdempotencyKey}_b${batchNumber}`,
           student_images: studentImagesMap
@@ -1176,14 +1188,14 @@ export const AttendanceReportsView: React.FC = () => {
 
       if (jobId) {
         setPreviewModalOpen(false);
-        alert(`Success: ${totalSelected} report${totalSelected > 1 ? 's' : ''} queued for WhatsApp. To follow or pause the sending, open WhatsApp → WhatsApp Message History.`);
+        alert(`Success: ${totalSelected * perStudent} report${totalSelected * perStudent > 1 ? 's' : ''} queued for WhatsApp. To follow or pause the sending, open WhatsApp → WhatsApp Message History.`);
         return;
       }
       setDeliveryResults({
         success: true,
-        message: `Processed ${totalSelected} notifications: ${totalSent} successful, ${totalFailed} failed.`,
+        message: `Processed ${totalSelected * perStudent} notifications: ${totalSent} successful, ${totalFailed} failed.`,
         stats: {
-          total: totalSelected,
+          total: totalSelected * perStudent,
           sent: totalSent,
           failed: totalFailed
         },
@@ -1323,6 +1335,33 @@ export const AttendanceReportsView: React.FC = () => {
     if (!previewStudentId) return selectedStudentsList[0] || null;
     return selectedStudentsList.find((s) => s.student_id === previewStudentId) || selectedStudentsList[0] || null;
   }, [selectedStudentsList, previewStudentId]);
+
+  // Reports carry only the message and / or the image. WhatsApp allows 1024 characters under a picture.
+  const noteTargetId = noteScope === 'all' ? FOR_ALL : currentPreviewStudent?.student_id ?? FOR_ALL;
+  const editedNote = reportNotes.notes[noteTargetId] || { image: '', message: '' };
+  const previewNote = noteFor(reportNotes.notes, currentPreviewStudent?.student_id);
+  const ownNoteIds = selectedStudentIds.filter((id) => hasOwnNote(reportNotes.notes, id));
+  const selectedMessages = selectedStudentIds.map((id) => noteFor(reportNotes.notes, id).message);
+  const tooLongCount = attachReportImage ? selectedMessages.filter((m) => m.length > 1024).length : 0;
+  const emptyCount = attachReportImage ? 0 : selectedMessages.filter((m) => !m.trim()).length;
+  const notesReady = reportNotes.status !== 'loading' && reportNotes.status !== 'load-failed';
+
+  const handleWriteFor = (studentId: number) => {
+    setPreviewStudentId(studentId);
+    setNoteScope('one');
+    noteBoxesRef.current?.scrollIntoView({ block: 'start' });
+  };
+
+  const handleClearOwnNotes = async () => {
+    const n = ownNoteIds.length;
+    if (!(await confirm({
+      title: 'Clear saved texts',
+      message: `Clear the own text of ${n} selected student${n > 1 ? 's' : ''}? The text for all students stays.`,
+      confirmText: 'Clear',
+      type: 'danger'
+    }))) return;
+    reportNotes.change(ownNoteIds, { image: '', message: '' });
+  };
 
   const currentPreviewIndex = useMemo(() => {
     if (!currentPreviewStudent) return 0;
@@ -1522,9 +1561,9 @@ export const AttendanceReportsView: React.FC = () => {
             );
           })()}
 
-          {imageNote.trim() && (
+          {noteFor(reportNotes.notes, student.student_id).image.trim() && (
             <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '10px 14px', borderRadius: '8px', fontSize: '0.825rem', color: '#92400e', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              <strong>Admin Remark:</strong> {imageNote.trim()}
+              <strong>Admin Remark:</strong> {noteFor(reportNotes.notes, student.student_id).image.trim()}
             </div>
           )}
 
@@ -2707,6 +2746,16 @@ export const AttendanceReportsView: React.FC = () => {
                     />
                     <span>📱 Send to Student (Dispatches to Student Mobile & Push)</span>
                   </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
+                    <input
+                      type="radio"
+                      name="recipient"
+                      value="both"
+                      checked={previewRecipient === 'both'}
+                      onChange={() => setPreviewRecipient('both')}
+                    />
+                    <span>👨‍👩‍👧📱 Send to Both (Parent and Student)</span>
+                  </label>
                 </div>
 
                 {/* Scope Summary Pills */}
@@ -2856,7 +2905,7 @@ export const AttendanceReportsView: React.FC = () => {
                   <div>
                     <div className="template-section-header">
                       <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#334155' }}>
-                        WhatsApp message:
+                        WhatsApp message{currentPreviewStudent ? ` for ${currentPreviewStudent.name}` : ''}:
                       </div>
                       <div className="template-editor-tabs">
                         <button
@@ -2888,7 +2937,7 @@ export const AttendanceReportsView: React.FC = () => {
                     {!isEditingTemplate ? (
                       <>
                         <div className="message-preview-card">
-                          {customNote.trim() || (attachReportImage
+                          {previewNote.message.trim() || (attachReportImage
                             ? 'No message written: only the report image is sent.'
                             : 'Nothing to send. Write a message or attach the report image.')}
                         </div>
@@ -2897,7 +2946,7 @@ export const AttendanceReportsView: React.FC = () => {
                       /* Interactive Template Editor Box */
                       <div className="template-editor-box">
                         <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          This template is used for reports sent from the mobile app. Reports sent from this page contain only your message and the image. Click any dynamic tag to insert it at your cursor. Saving updates it for everyone.
+                          This {previewRecipient === 'student' ? 'student' : 'parent'} template is used for reports sent from the mobile app. Reports sent from this page contain only your message and the image. Click any dynamic tag to insert it at your cursor. Saving updates it for everyone.
                         </div>
 
                         <div>
@@ -2965,7 +3014,7 @@ export const AttendanceReportsView: React.FC = () => {
                             className="btn-secondary"
                             style={{ height: '34px', fontSize: '0.8rem' }}
                             onClick={() => {
-                              const key = previewRecipient === 'parent' ? 'parent_report' : 'student_report';
+                              const key = previewRecipient === 'student' ? 'student_report' : 'parent_report';
                               setActiveTemplateText(templates[key] || DEFAULT_PARENT_TEMPLATE);
                               setIsEditingTemplate(false);
                             }}
@@ -2993,6 +3042,75 @@ export const AttendanceReportsView: React.FC = () => {
                   </span>
                 </div>
 
+                {/* Who the two texts below are for */}
+                <div ref={noteBoxesRef} style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#f8fafc', padding: '12px 16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}>Write text for:</span>
+                    <div className="template-editor-tabs" role="group" aria-label="Write text for">
+                      <button type="button" aria-pressed={noteScope === 'all'} className={`template-tab-btn ${noteScope === 'all' ? 'active' : ''}`} onClick={() => setNoteScope('all')}>
+                        <Users size={13} />
+                        <span>All students</span>
+                      </button>
+                      <button type="button" aria-pressed={noteScope === 'one'} className={`template-tab-btn ${noteScope === 'one' ? 'active' : ''}`} onClick={() => setNoteScope('one')}>
+                        <Edit3 size={13} />
+                        <span>One student</span>
+                      </button>
+                    </div>
+                    {noteScope === 'one' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', minWidth: 0 }}>
+                        <select
+                          className="student-preview-select"
+                          aria-label="Student to write for"
+                          style={{ maxWidth: '100%' }}
+                          value={currentPreviewStudent?.student_id || ''}
+                          onChange={(e) => setPreviewStudentId(Number(e.target.value))}
+                        >
+                          {selectedStudentsList.map((stu) => (
+                            <option key={stu.student_id} value={stu.student_id}>
+                              {hasOwnNote(reportNotes.notes, stu.student_id) ? '✓ ' : ''}{stu.name} — Room {stu.room_number || 'N/A'}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="button" className="student-preview-nav-btn" onClick={handlePrevStudent} disabled={selectedStudentsList.length <= 1}>
+                          <ChevronLeft size={13} />
+                          <span>Prev</span>
+                        </button>
+                        <button type="button" className="student-preview-nav-btn" onClick={handleNextStudent} disabled={selectedStudentsList.length <= 1}>
+                          <span>Next</span>
+                          <ChevronRight size={13} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '0.75rem', color: '#64748b' }}>
+                    <span>
+                      {noteScope === 'one'
+                        ? 'Only this student gets this text. A box left empty uses the text for all students.'
+                        : 'Every student gets this text, unless they have their own.'}
+                      {ownNoteIds.length > 0 && ` ${ownNoteIds.length} of ${selectedStudentIds.length} selected ${ownNoteIds.length > 1 ? 'have' : 'has'} their own text. `}
+                      {ownNoteIds.length > 0 && (
+                        <button type="button" onClick={handleClearOwnNotes} style={{ background: 'none', border: 'none', color: '#b91c1c', fontWeight: 600, fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
+                          Clear own texts
+                        </button>
+                      )}
+                    </span>
+                    <span role="status" style={{ fontWeight: 600, color: reportNotes.status === 'saved' ? '#15803d' : reportNotes.status.endsWith('failed') ? '#b91c1c' : '#64748b' }}>
+                      {{
+                        loading: 'Loading saved text...',
+                        'load-failed': 'Could not load the saved text.',
+                        saving: 'Saving...',
+                        'save-failed': 'Not saved on the server yet. Kept in this browser.',
+                        saved: '✓ Saved. It stays after a refresh.'
+                      }[reportNotes.status]}
+                      {reportNotes.status.endsWith('failed') && (
+                        <button type="button" onClick={() => void (reportNotes.status === 'load-failed' ? reportNotes.reload() : reportNotes.save())} style={{ background: 'none', border: 'none', color: '#4338ca', fontWeight: 700, fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
+                          Try again
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </div>
+
                 {/* Text printed inside the report card image */}
                 <div className="filter-input-group">
                   <label htmlFor="report-image-note">Text inside the image (optional)</label>
@@ -3001,15 +3119,17 @@ export const AttendanceReportsView: React.FC = () => {
                     className="template-textarea"
                     style={{ minHeight: '120px', fontFamily: 'inherit', fontSize: '0.95rem' }}
                     maxLength={1000}
-                    disabled={!attachReportImage}
+                    disabled={!attachReportImage || !notesReady}
                     aria-describedby="report-image-note-help"
-                    placeholder="This text is printed on the report card image, as Admin Remark."
-                    value={imageNote}
-                    onChange={(e) => setImageNote(e.target.value)}
+                    placeholder={noteScope === 'one' && reportNotes.notes[FOR_ALL]?.image.trim()
+                      ? `Empty: uses the text for all students:\n\n${reportNotes.notes[FOR_ALL].image}`
+                      : 'This text is printed on the report card image, as Admin Remark.'}
+                    value={editedNote.image}
+                    onChange={(e) => reportNotes.change([noteTargetId], { image: e.target.value })}
                   />
                   <span id="report-image-note-help" style={{ fontSize: '0.75rem', color: '#64748b' }}>
                     {attachReportImage
-                      ? `Shown only inside the image, not in the WhatsApp message. ${imageNote.length}/1000`
+                      ? `Shown only inside the image, not in the WhatsApp message. ${editedNote.image.length}/1000`
                       : 'Not used: the report image is not attached.'}
                   </span>
                 </div>
@@ -3022,17 +3142,20 @@ export const AttendanceReportsView: React.FC = () => {
                     className="template-textarea"
                     style={{ minHeight: '220px', fontFamily: 'inherit', fontSize: '0.95rem' }}
                     maxLength={attachReportImage ? 1024 : 4000}
+                    disabled={!notesReady}
                     aria-describedby="report-note-help"
-                    placeholder={'Write your message here. Press Enter for a new line or paragraph.\n\nLeave empty to send only the report image.'}
-                    value={customNote}
-                    onChange={(e) => setCustomNote(e.target.value)}
+                    placeholder={noteScope === 'one' && reportNotes.notes[FOR_ALL]?.message.trim()
+                      ? `Empty: uses the text for all students:\n\n${reportNotes.notes[FOR_ALL].message}`
+                      : 'Write your message here. Press Enter for a new line or paragraph.\n\nLeave empty to send only the report image.'}
+                    value={editedNote.message}
+                    onChange={(e) => reportNotes.change([noteTargetId], { message: e.target.value })}
                   />
-                  <span id="report-note-help" style={{ fontSize: '0.75rem', color: noteTooLong || nothingToSend ? '#b91c1c' : '#64748b' }}>
-                    {noteTooLong ? 'Too long to send with an image. Shorten it to 1024 characters. '
-                      : nothingToSend ? 'Write a message or attach the report image. '
-                      : customNote.trim() ? attachReportImage ? 'Sent as the message under the image, not printed inside it. ' : 'Only this text is sent. '
+                  <span id="report-note-help" style={{ fontSize: '0.75rem', color: tooLongCount || emptyCount ? '#b91c1c' : '#64748b' }}>
+                    {tooLongCount ? `Too long to send with an image for ${tooLongCount} selected student${tooLongCount > 1 ? 's' : ''}. Shorten it to 1024 characters. `
+                      : emptyCount ? `No message for ${emptyCount} selected student${emptyCount > 1 ? 's' : ''}. Write one or attach the report image. `
+                      : (noteScope === 'one' ? previewNote : editedNote).message.trim() ? attachReportImage ? 'Sent as the message under the image, not printed inside it. ' : 'Only this text is sent. '
                       : 'No message: only the report image is sent. '}
-                    {customNote.length}/{attachReportImage ? 1024 : 4000}
+                    {editedNote.message.length}/{attachReportImage ? 1024 : 4000}
                   </span>
                 </div>
 
@@ -3047,24 +3170,37 @@ export const AttendanceReportsView: React.FC = () => {
                         <tr>
                           <th>Student</th>
                           <th>Room</th>
-                          <th>Target Phone ({previewRecipient})</th>
+                          <th>Target Phone ({previewRecipient === 'both' ? 'parent and student' : previewRecipient})</th>
+                          <th>Text</th>
                           <th style={{ textAlign: 'center' }}>Attended</th>
                           <th style={{ textAlign: 'center' }}>Percentage</th>
                         </tr>
                       </thead>
                       <tbody>
                         {selectedStudentsList.map((s) => {
-                          const targetPhone = previewRecipient === 'parent' ? s.parent_phone : s.phone_number;
+                          const phones = [
+                            ...(previewRecipient !== 'student' ? [['Parent', s.parent_phone]] : []),
+                            ...(previewRecipient !== 'parent' ? [['Student', s.phone_number]] : [])
+                          ];
+                          const own = hasOwnNote(reportNotes.notes, s.student_id);
+                          const text = noteFor(reportNotes.notes, s.student_id);
                           return (
                             <tr key={s.student_id}>
                               <td>{s.name}</td>
                               <td>{s.room_number || 'N/A'}</td>
                               <td>
-                                {targetPhone ? (
-                                  <span style={{ color: '#16a34a', fontWeight: 600 }}>{targetPhone}</span>
-                                ) : (
-                                  <span style={{ color: '#dc2626', fontWeight: 600 }}>Missing Phone!</span>
-                                )}
+                                {phones.map(([label, phone]) => (
+                                  <div key={label} style={{ color: phone ? '#16a34a' : '#dc2626', fontWeight: 600 }}>
+                                    {previewRecipient === 'both' && <span style={{ color: '#64748b', fontWeight: 500 }}>{label}: </span>}
+                                    {phone || 'Missing Phone!'}
+                                  </div>
+                                ))}
+                              </td>
+                              <td>
+                                {own ? 'Own text' : text.image.trim() || text.message.trim() ? 'For all students' : 'None'}{' '}
+                                <button type="button" onClick={() => handleWriteFor(s.student_id)} aria-label={`Write text for ${s.name}`} style={{ background: 'none', border: 'none', color: '#4338ca', fontWeight: 700, fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
+                                  {own ? 'Edit' : 'Write'}
+                                </button>
                               </td>
                               <td style={{ textAlign: 'center' }}>{s.sessions_attended} / {s.sessions_conducted}</td>
                               <td style={{ textAlign: 'center', fontWeight: 700 }}>{s.attendance_percentage}%</td>
@@ -3082,9 +3218,9 @@ export const AttendanceReportsView: React.FC = () => {
                   Cancel
                 </button>
                 <button
-                  className={previewRecipient === 'parent' ? 'btn-parent-notify' : 'btn-student-notify'}
+                  className={previewRecipient === 'student' ? 'btn-student-notify' : 'btn-parent-notify'}
                   onClick={handleSendNotifications}
-                  disabled={sendingNotifications || selectedStudentIds.length === 0 || noteTooLong || nothingToSend}
+                  disabled={sendingNotifications || selectedStudentIds.length === 0 || !notesReady || tooLongCount > 0 || emptyCount > 0}
                 >
                   {sendingNotifications ? (
                     <>
@@ -3094,7 +3230,7 @@ export const AttendanceReportsView: React.FC = () => {
                   ) : (
                     <>
                       <Send size={16} />
-                      <span>Confirm & Send to {selectedStudentIds.length} {previewRecipient === 'parent' ? 'Parents' : 'Students'}</span>
+                      <span>Confirm & Send to {previewRecipient === 'both' ? `${selectedStudentIds.length} Parents & ${selectedStudentIds.length} Students` : `${selectedStudentIds.length} ${previewRecipient === 'parent' ? 'Parents' : 'Students'}`}</span>
                     </>
                   )}
                 </button>
