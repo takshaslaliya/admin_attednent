@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {Sender, useNumbers, WhatsAppAccounts} from '../../components/WhatsAppAccounts';
 import {selectedAccount} from '../../services/whatsappAccounts';
+import { DebouncedInput } from '../../components/DebouncedInput';
 import apiClient from '../../services/apiClient';
 import { useSendFrom } from '../../context/SendFromContext';
 import { HamsCard } from '../../components/HamsCard';
@@ -1050,11 +1051,11 @@ export const WhatsAppMessagingView: React.FC = () => {
               </label>
               <div style={{ position: 'relative' }}>
                 <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                <input
+                <DebouncedInput
                   type="text"
                   placeholder="Name, ID, Room, Mobile..."
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onValue={setSearchQuery}
                   style={{
                     width: '100%',
                     padding: '9px 12px 9px 32px',

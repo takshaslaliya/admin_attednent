@@ -25,6 +25,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
+import { PageSkeleton } from '../../components/PageSkeleton';
 import apiClient from '../../services/apiClient';
 import {useNumbers,Sender} from '../../components/WhatsAppAccounts';
 import {selectedAccount,accountName} from '../../services/whatsappAccounts';
@@ -299,10 +300,7 @@ export const DashboardOverview: React.FC = () => {
 
   if (loading && !stats) {
     return (
-      <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-        <div style={{ fontSize: '18px', fontWeight: 600, marginBottom: '8px' }}>Loading Live Dashboard...</div>
-        <p style={{ fontSize: '14px', margin: 0 }}>Connecting to real-time attendance streams...</p>
-      </div>
+      <PageSkeleton />
     );
   }
 

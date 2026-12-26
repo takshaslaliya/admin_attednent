@@ -1,0 +1,7 @@
+.page-skeleton { padding: clamp(12px, 3vw, 28px); display: grid; gap: 20px; min-height: 60vh; align-content: start; }
+.page-skeleton span { display: block; border-radius: 10px; background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 45%, #eef2f7 65%); background-size: 300% 100%; animation: page-skeleton 1.4s linear infinite; }
+.page-skeleton-cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.page-skeleton-cards span { height: 92px; }
+.page-skeleton-table { display: grid; gap: 10px; }
+.page-skeleton-table span { height: 44px; }
+@keyframes page-skeleton { from { background-position: 100% 0; } to { background-position: 0 0; } }

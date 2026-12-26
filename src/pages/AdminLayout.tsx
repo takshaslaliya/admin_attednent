@@ -1,29 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { Routes, Route, useLocation, useNavigate, useParams, Navigate } from 'react-router-dom';
 import apiClient from '../services/apiClient';
 import { AdminSidebar } from '../components/AdminSidebar';
 import { AdminHeader } from '../components/AdminHeader';
-import { DashboardOverview } from './views/DashboardOverview';
-import { AttendanceReportsView } from './views/AttendanceReportsView';
-import { OneDayAttendanceView } from './views/OneDayAttendanceView';
-import { StudentsManagementView } from './views/StudentsManagementView';
-import { GroupsManagementView } from './views/GroupsManagementView';
-import { LeadersManagementView } from './views/LeadersManagementView';
-import { WhatsAppMessagingView } from './views/WhatsAppMessagingView';
-import { WhatsAppHistoryView } from './views/WhatsAppHistoryView';
-import { LiveAttendanceManager } from './views/LiveAttendanceManager';
-import { CreateSessionView } from './views/CreateSessionView';
-import { SessionsManagementView } from './views/SessionsManagementView';
-import { DeviceSecurityView } from './views/DeviceSecurityView';
-import { LeavesManagementView } from './views/LeavesManagementView';
-import { FloorStringsView } from './views/FloorStringsView';
-import { WhatsAppTemplatesView } from './views/WhatsAppTemplatesView';
-import { SessionViewerCredentialsView } from './views/SessionViewerCredentialsView';
-import { FormsManagementView } from './views/FormsManagementView';
-import { FormAnalyticsDetailView } from './views/FormAnalyticsDetailView';
-import { RecycleBinView } from './views/RecycleBinView';
 
 import { useAuth } from '../context/AuthContext';
+import { PageSkeleton } from '../components/PageSkeleton';
+import { PageErrorBoundary } from '../components/PageErrorBoundary';
+
+// Each page is its own file, downloaded when it is first opened.
+const DashboardOverview = lazy(() => import('./views/DashboardOverview').then((m) => ({ default: m.DashboardOverview })));
+const AttendanceReportsView = lazy(() => import('./views/AttendanceReportsView').then((m) => ({ default: m.AttendanceReportsView })));
+const OneDayAttendanceView = lazy(() => import('./views/OneDayAttendanceView').then((m) => ({ default: m.OneDayAttendanceView })));
+const StudentsManagementView = lazy(() => import('./views/StudentsManagementView').then((m) => ({ default: m.StudentsManagementView })));
+const GroupsManagementView = lazy(() => import('./views/GroupsManagementView').then((m) => ({ default: m.GroupsManagementView })));
+const LeadersManagementView = lazy(() => import('./views/LeadersManagementView').then((m) => ({ default: m.LeadersManagementView })));
+const WhatsAppMessagingView = lazy(() => import('./views/WhatsAppMessagingView').then((m) => ({ default: m.WhatsAppMessagingView })));
+const WhatsAppHistoryView = lazy(() => import('./views/WhatsAppHistoryView').then((m) => ({ default: m.WhatsAppHistoryView })));
+const LiveAttendanceManager = lazy(() => import('./views/LiveAttendanceManager').then((m) => ({ default: m.LiveAttendanceManager })));
+const CreateSessionView = lazy(() => import('./views/CreateSessionView').then((m) => ({ default: m.CreateSessionView })));
+const SessionsManagementView = lazy(() => import('./views/SessionsManagementView').then((m) => ({ default: m.SessionsManagementView })));
+const DeviceSecurityView = lazy(() => import('./views/DeviceSecurityView').then((m) => ({ default: m.DeviceSecurityView })));
+const LeavesManagementView = lazy(() => import('./views/LeavesManagementView').then((m) => ({ default: m.LeavesManagementView })));
+const FloorStringsView = lazy(() => import('./views/FloorStringsView').then((m) => ({ default: m.FloorStringsView })));
+const WhatsAppTemplatesView = lazy(() => import('./views/WhatsAppTemplatesView').then((m) => ({ default: m.WhatsAppTemplatesView })));
+const SessionViewerCredentialsView = lazy(() => import('./views/SessionViewerCredentialsView').then((m) => ({ default: m.SessionViewerCredentialsView })));
+const FormsManagementView = lazy(() => import('./views/FormsManagementView').then((m) => ({ default: m.FormsManagementView })));
+const FormAnalyticsDetailView = lazy(() => import('./views/FormAnalyticsDetailView').then((m) => ({ default: m.FormAnalyticsDetailView })));
+const RecycleBinView = lazy(() => import('./views/RecycleBinView').then((m) => ({ default: m.RecycleBinView })));
 
 const SessionViewWrapper: React.FC<{ onSessionDeleted: () => void }> = ({ onSessionDeleted }) => {
   const { sessionKey } = useParams<{ sessionKey: string }>();
@@ -42,7 +46,7 @@ export const AdminLayout: React.FC = () => {
   useEffect(() => {
     fetchSessions();
     const interval = setInterval(() => {
-      fetchSessions();
+      if (!document.hidden) fetchSessions();
     }, 4000);
     return () => clearInterval(interval);
   }, [location.pathname]);
@@ -69,7 +73,7 @@ export const AdminLayout: React.FC = () => {
       return { title: 'Dashboard Overview', subtitle: "Live attendance statistics & hostel operations" };
     }
     if (p === '/attendance' || p === '/attendance-reports') {
-      return { title: 'Attendance Reports', subtitle: 'Detailed 6-month reports, student analytics & parent notifications' };
+      return { title: 'Attendance Reports', subtitle: 'Detailed reports for any dates, student analytics & parent notifications' };
     }
     if (p === '/one-day-attendance') {
       return { title: 'One-Day Attendance', subtitle: 'On-demand session creation, student marking windows & individual reports' };
@@ -146,6 +150,8 @@ export const AdminLayout: React.FC = () => {
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         />
         <div className="admin-view-content-wrapper">
+          <PageErrorBoundary key={location.pathname}>
+          <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={<DashboardOverview />} />
             <Route path="/dashboard" element={<DashboardOverview />} />
@@ -180,6 +186,8 @@ export const AdminLayout: React.FC = () => {
             <Route path="/session/:sessionKey" element={<SessionViewWrapper onSessionDeleted={() => { fetchSessions(); navigate('/'); }} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
+          </PageErrorBoundary>
         </div>
       </main>
     </div>

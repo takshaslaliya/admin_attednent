@@ -12,6 +12,9 @@ const clientCache = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<AxiosResponse<any>>>();
 
 const DEFAULT_CACHE_TTL_MS = 15000; // 15 seconds fast memory cache
+// Reads give up after 2 minutes instead of loading for ever. Writes have no limit: giving up on
+// one that is still running (a bulk send) would invite sending it twice.
+const GET_TIMEOUT_MS = 120000;
 
 export const clearClientCache = (pattern?: string | RegExp) => {
   if (!pattern) {
@@ -109,7 +112,7 @@ const apiClient = {
       }
     }
 
-    const requestPromise = axiosInstance.get<T>(url, config).then((response) => {
+    const requestPromise = axiosInstance.get<T>(url, { timeout: GET_TIMEOUT_MS, ...config }).then((response) => {
       if (!isCacheDisabled && response.status >= 200 && response.status < 300) {
         clientCache.set(cacheKey, { data: response.data, timestamp: Date.now() });
       }

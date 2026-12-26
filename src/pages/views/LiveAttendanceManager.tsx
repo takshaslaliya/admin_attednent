@@ -29,6 +29,7 @@ import {
   Layers,
   ShieldCheck
 } from 'lucide-react';
+import { DebouncedInput } from '../../components/DebouncedInput';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm, useCustomDialog } from '../../context/ConfirmContext';
@@ -2626,11 +2627,11 @@ export const LiveAttendanceManager: React.FC<{ sessionKey: string; onSessionDele
 
             <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
               <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-              <input
+              <DebouncedInput
                 type="text"
                 placeholder="Search by ID, Name, Room, or Phone..."
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onValue={setSearchQuery}
                 style={{ width: '100%', paddingLeft: '36px' }}
               />
             </div>

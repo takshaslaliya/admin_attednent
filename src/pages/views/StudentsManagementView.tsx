@@ -35,6 +35,8 @@ import {
   User
 } from 'lucide-react';
 import axios from 'axios';
+import { PageSkeleton } from '../../components/PageSkeleton';
+import { DebouncedInput } from '../../components/DebouncedInput';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -1068,11 +1070,11 @@ export const StudentsManagementView: React.FC = () => {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
         <div style={{ position: 'relative', width: '300px' }}>
           <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-          <input
+          <DebouncedInput
             type="text"
             placeholder="Search by Name or Student ID..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onValue={setSearchQuery}
             style={{ width: '100%', paddingLeft: '38px' }}
           />
         </div>
@@ -1121,7 +1123,7 @@ export const StudentsManagementView: React.FC = () => {
 
       {/* Students List */}
       {loading ? (
-        <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>Loading students...</div>
+        <PageSkeleton cards={false} rows={10} />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
           {filteredStudents.map(student => {

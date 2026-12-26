@@ -908,6 +908,8 @@ export const WhatsAppTemplatesView: React.FC = () => {
                       <div style={{ marginBottom: '8px', borderRadius: '6px', overflow: 'hidden', maxHeight: '120px' }}>
                         <img 
                           src={tpl.image_url!} 
+                          loading="lazy"
+                          decoding="async"
                           alt="Template attachment" 
                           style={{ width: '100%', height: 'auto', maxHeight: '120px', objectFit: 'cover', display: 'block' }}
                           onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}

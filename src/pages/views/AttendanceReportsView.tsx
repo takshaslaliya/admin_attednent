@@ -3,7 +3,6 @@ import { useAuth } from '../../context/AuthContext';
 import { permissions } from '../../services/whatsappAccounts';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import html2canvas from 'html2canvas';
 import {
   Users,
   CheckCircle2,
@@ -54,9 +53,14 @@ import {
   Cell
 } from 'recharts';
 import { DailyAttendanceChart, DAILY_SERIES } from '../../components/DailyAttendanceChart';
+import { DebouncedInput } from '../../components/DebouncedInput';
 import apiClient from '../../services/apiClient';
 import { HamsCard } from '../../components/HamsCard';
 import './AttendanceReportsView.css';
+
+// Only needed when a report image is made.
+const html2canvas = async (el: HTMLElement, options: object): Promise<HTMLCanvasElement> =>
+  (await import('html2canvas')).default(el, options);
 
 export interface MonthBreakdownItem {
   year: number;
@@ -1459,55 +1463,9 @@ export const AttendanceReportsView: React.FC = () => {
               );
             }
 
-            const isMultiSession = activeSessionKeys.length > 1;
-
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* 1. Overall Monthly Attendance Summary Table (Shown when multiple sessions are selected) */}
-                {isMultiSession && (
-                  <div className="report-matrix-section">
-                    <div className="report-matrix-title">
-                      <FileSpreadsheet size={16} style={{ color: '#4f46e5' }} />
-                      <span>📊 Overall Monthly Attendance Summary</span>
-                    </div>
-                    <div className="report-matrix-table-wrap">
-                      <table className="report-matrix-table">
-                        <thead>
-                          <tr>
-                            <th className="th-cat-year">Year</th>
-                            <th className="th-cat-year">Period</th>
-                            <th className="th-cat-dates">Total Days</th>
-                            <th className="th-cat-dates">Leave Days</th>
-                            <th className="th-cat-other">Total Conducted</th>
-                            <th className="th-cat-other">Total Attended</th>
-                            <th className="th-cat-year">Overall %</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {breakdownRows.map((row, idx) => {
-                            const oPct = row.overall_percentage;
-                            const pctColor = oPct >= 75 ? '#15803d' : oPct >= 50 ? '#d97706' : '#b91c1c';
-                            return (
-                              <tr key={idx}>
-                                <td style={{ fontWeight: 700, background: '#fefce8' }}>{row.year}</td>
-                                <td style={{ fontWeight: 600, background: '#fefce8' }}>{row.period}</td>
-                                <td style={{ background: '#f0f9ff' }}>{row.total_days}</td>
-                                <td style={{ background: '#f0f9ff', color: row.leave_days > 0 ? '#0284c7' : '#64748b', fontWeight: 600 }}>
-                                  {row.leave_days}
-                                </td>
-                                <td style={{ background: '#faf5ff', fontWeight: 600 }}>{row.overall_conducted}</td>
-                                <td style={{ background: '#faf5ff', fontWeight: 700, color: '#4338ca' }}>{row.overall_attended}</td>
-                                <td style={{ background: '#fefce8', fontWeight: 800, color: pctColor }}>{oPct}%</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. Dedicated Table for EACH Section (so table never cuts off horizontally) */}
+                {/* Dedicated Table for EACH Section (so table never cuts off horizontally) */}
                 {activeSessionKeys.map((sKey) => {
                   const sOpt = sessionOptions.find((o) => o.key === sKey);
                   const sName = sOpt ? sOpt.label : sKey.toUpperCase();
@@ -2081,12 +2039,12 @@ export const AttendanceReportsView: React.FC = () => {
           <section className="search-filter-row">
             <div className="search-box-wrap">
               <Search size={16} className="search-icon-inside" />
-              <input
+              <DebouncedInput
                 type="text"
                 className="search-input-field"
                 placeholder="Search by student name, phone number, room, city, or code..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onValue={setSearchQuery}
               />
             </div>
 
@@ -2410,58 +2368,6 @@ export const AttendanceReportsView: React.FC = () => {
           {/* Month-Wise Matrix Tables: Per-Section Stacked View (Default) vs Combined Matrix View */}
           {matrixLayoutMode === 'stacked' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Overall Monthly Attendance Table */}
-              {activeSessionKeys.length > 1 && (
-                <div className="report-matrix-section">
-                  <div className="report-matrix-title">
-                    <FileSpreadsheet size={16} style={{ color: '#4f46e5' }} />
-                    <span>📊 Overall Monthly Attendance Summary</span>
-                  </div>
-                  <div className="report-matrix-table-wrap">
-                    <table className="report-matrix-table">
-                      <thead>
-                        <tr>
-                          <th className="th-cat-year">Year</th>
-                          <th className="th-cat-year">Period</th>
-                          <th className="th-cat-dates">Total Days</th>
-                          <th className="th-cat-dates">Leave Days</th>
-                          <th className="th-cat-other">Total Conducted</th>
-                          <th className="th-cat-other">Total Attended</th>
-                          <th className="th-cat-year">Overall %</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {displayedMatrixRows.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} style={{ padding: '24px', color: '#64748b' }}>
-                              No month-wise attendance data found.
-                            </td>
-                          </tr>
-                        ) : (
-                          displayedMatrixRows.map((row, idx) => {
-                            const oPct = row.overall_percentage;
-                            const pctColor = oPct >= 75 ? '#15803d' : oPct >= 50 ? '#d97706' : '#b91c1c';
-                            return (
-                              <tr key={idx}>
-                                <td style={{ fontWeight: 700, background: '#fefce8' }}>{row.year}</td>
-                                <td style={{ fontWeight: 600, background: '#fefce8' }}>{row.period}</td>
-                                <td style={{ background: '#f0f9ff' }}>{row.total_days.toLocaleString()}</td>
-                                <td style={{ background: '#f0f9ff', color: row.leave_days > 0 ? '#0284c7' : '#64748b', fontWeight: 600 }}>
-                                  {row.leave_days.toLocaleString()}
-                                </td>
-                                <td style={{ background: '#faf5ff', fontWeight: 600 }}>{row.overall_conducted.toLocaleString()}</td>
-                                <td style={{ background: '#faf5ff', fontWeight: 700, color: '#4338ca' }}>{row.overall_attended.toLocaleString()}</td>
-                                <td style={{ background: '#fefce8', fontWeight: 800, color: pctColor }}>{oPct}%</td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
               {/* Individual Section Tables (All dynamic live + one-day sessions) */}
               {activeSessionKeys.map((sKey) => {
                 const sOpt = sessionOptions.find((o) => o.key === sKey);
