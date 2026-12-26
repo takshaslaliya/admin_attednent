@@ -153,11 +153,13 @@ export interface SessionOptionItem {
   session_date?: string;
 }
 
+// The sessions and their names always come from the server.
 const DEFAULT_SESSION_OPTIONS: SessionOptionItem[] = [
   { key: 'all', label: 'All Sessions', emoji: '✨', type: 'all' },
-  { key: 'aarti', label: 'Aarti', emoji: '🪔', type: 'live' },
-  { key: 'night', label: 'Night', emoji: '🌙', type: 'live' },
 ];
+
+const yearLabel = (y: string) =>
+  y === 'none' ? 'Year not known' : `${y}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<string, string>)[y] || 'th'} Year`;
 
 const PRESET_DATE_RANGES = [
   { key: 'today', label: 'Today' },
@@ -250,6 +252,8 @@ export const AttendanceReportsView: React.FC = () => {
   const [endDate, setEndDate] = useState('');
   const [floorFilter, setFloorFilter] = useState('all');
   const [studentTypeFilter, setStudentTypeFilter] = useState<'regular' | 'alumni' | 'both'>('regular');
+  const [yearFilter, setYearFilter] = useState('all'); // year of study: '1', '2', ... or 'none'
+  const [availableYears, setAvailableYears] = useState<string[]>([]);
   const [cityFilter, setCityFilter] = useState('');
   const [debouncedCityFilter, setDebouncedCityFilter] = useState('');
   const [availableCities, setAvailableCities] = useState<string[]>([]);
@@ -292,7 +296,7 @@ export const AttendanceReportsView: React.FC = () => {
 
   // Bulk Selection
   const [checkedIds, setSelectedStudentIds] = useState<number[] | null>(null);
-  const reportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, cityFilter.trim().toLowerCase()]);
+  const reportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, yearFilter, cityFilter.trim().toLowerCase()]);
   const [loadedReportKey, setLoadedReportKey] = useState('');
   const reportReady = !loading && !error && reportKey === loadedReportKey;
   const [recipientTags, setRecipientTags] = useState<RecipientTag[]>([]);
@@ -353,8 +357,7 @@ export const AttendanceReportsView: React.FC = () => {
 
   const activeSessionKeys = useMemo(() => {
     if (selectedSessions.includes('all')) {
-      const keys = sessionOptions.filter((o) => o.key !== 'all').map((o) => o.key);
-      return keys.length > 0 ? keys : ['aarti', 'night'];
+      return sessionOptions.filter((o) => o.key !== 'all').map((o) => o.key);
     }
     return selectedSessions;
   }, [selectedSessions, sessionOptions]);
@@ -595,7 +598,7 @@ export const AttendanceReportsView: React.FC = () => {
   const handleGenerateReport = async (cityOverride?: string) => {
     const reqId = ++latestRequestIdRef.current;
     const effectiveCity = (cityOverride !== undefined ? cityOverride : cityFilter).trim();
-    const reqReportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, effectiveCity.toLowerCase()]);
+    const reqReportKey = JSON.stringify([selectedSessions, startDate, endDate, floorFilter, studentTypeFilter, yearFilter, effectiveCity.toLowerCase()]);
     setLoading(true);
     setCollecting('');
     setError(null);
@@ -606,6 +609,7 @@ export const AttendanceReportsView: React.FC = () => {
         end_date: endDate,
         floor_id: floorFilter,
         student_type: studentTypeFilter,
+        academic_year: yearFilter,
         ...(effectiveCity ? { city: effectiveCity } : {}),
         include_tags: true
       };
@@ -625,6 +629,9 @@ export const AttendanceReportsView: React.FC = () => {
         setStudents(res.data.data.students || []);
         if (Array.isArray(res.data.data.available_cities)) {
           setAvailableCities(res.data.data.available_cities);
+        }
+        if (Array.isArray(res.data.data.available_academic_years)) {
+          setAvailableYears(res.data.data.available_academic_years.map(String));
         }
         setLoadedReportKey(reqReportKey);
       } else {
@@ -649,14 +656,14 @@ export const AttendanceReportsView: React.FC = () => {
     if (startDate && endDate && filterMode !== 'custom') {
       handleGenerateReport(debouncedCityFilter);
     }
-  }, [sessionType, startDate, endDate, floorFilter, studentTypeFilter, debouncedCityFilter, filterMode]);
+  }, [sessionType, startDate, endDate, floorFilter, studentTypeFilter, yearFilter, debouncedCityFilter, filterMode]);
 
   // In custom mode, still auto-refresh if sessionType, floorFilter, studentTypeFilter, or city toggles
   useEffect(() => {
     if (startDate && endDate && filterMode === 'custom') {
       handleGenerateReport(debouncedCityFilter);
     }
-  }, [sessionType, floorFilter, studentTypeFilter, debouncedCityFilter]);
+  }, [sessionType, floorFilter, studentTypeFilter, yearFilter, debouncedCityFilter]);
 
   // Robust Monthly Breakdown Fallback Helpers
   const getStudentBreakdown = (student: StudentDetail | null | undefined): MonthBreakdownItem[] => {
@@ -1772,6 +1779,21 @@ export const AttendanceReportsView: React.FC = () => {
           </div>
 
           <div className="filter-input-group">
+            <label htmlFor="report-year-filter">Academic Year</label>
+            <select
+              id="report-year-filter"
+              className="filter-select"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+            >
+              <option value="all">All Years</option>
+              {[...new Set([...availableYears, ...(yearFilter === 'all' ? [] : [yearFilter])])].map((y) => (
+                <option key={y} value={y}>{yearLabel(y)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="filter-input-group">
             <label>City Filter</label>
             <div className="filter-city-wrap">
               <input
@@ -1858,6 +1880,7 @@ export const AttendanceReportsView: React.FC = () => {
                 : studentTypeFilter === 'both'
                   ? 'Regular & alumni students'
                   : 'Active enrolled students'}
+              {yearFilter !== 'all' ? ` · ${yearLabel(yearFilter)}` : ''}
               {cityFilter.trim() ? ` in ${cityFilter.trim()}` : ''}
             </div>
           </div>
@@ -3395,7 +3418,7 @@ export const AttendanceReportsView: React.FC = () => {
                         historyModalStudent.attendance_history.map((h, i) => (
                           <tr key={i}>
                             <td style={{ fontWeight: 600 }}>{h.date}</td>
-                            <td style={{ textTransform: 'capitalize' }}>{h.session_type}</td>
+                            <td>{sessionOptions.find((o) => o.key === h.session_type.toLowerCase())?.label || h.session_type.replace(/_/g, ' ')}</td>
                             <td>
                               {h.status === 'present' ? (
                                 <span style={{ color: '#15803d', fontWeight: 700, background: '#dcfce7', padding: '2px 8px', borderRadius: '4px' }}>
